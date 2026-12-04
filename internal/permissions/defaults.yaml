@@ -1,0 +1,174 @@
+capabilities:
+  - id: git.status
+    argv_prefix: [git, status]
+    confirm: never
+  - id: git.log
+    argv_prefix: [git, log]
+    confirm: never
+  - id: git.diff
+    argv_prefix: [git, diff]
+    confirm: never
+  - id: git.show
+    argv_prefix: [git, show]
+    confirm: never
+  - id: git.revparse
+    argv_prefix: [git, rev-parse]
+    confirm: never
+  - id: git.remotev
+    argv_prefix: [git, remote, -v]
+    confirm: never
+  - id: gh.pr.view
+    argv_prefix: [gh, pr, view]
+    confirm: never
+  - id: gh.pr.list
+    argv_prefix: [gh, pr, list]
+    confirm: never
+  - id: gh.pr.diff
+    argv_prefix: [gh, pr, diff]
+    confirm: never
+  - id: gh.pr.checks
+    argv_prefix: [gh, pr, checks]
+    confirm: never
+  - id: gh.issue.view
+    argv_prefix: [gh, issue, view]
+    confirm: never
+  - id: gh.issue.list
+    argv_prefix: [gh, issue, list]
+    confirm: never
+  - id: gh.run.view
+    argv_prefix: [gh, run, view]
+    confirm: never
+  - id: gh.run.list
+    argv_prefix: [gh, run, list]
+    confirm: never
+  - id: gh.repo.view
+    argv_prefix: [gh, repo, view]
+    confirm: never
+  - id: fs.read
+    ops: [read, list, search]
+    confirm: never
+  - id: git.add
+    argv_prefix: [git, add]
+    confirm: never
+  - id: git.commit
+    argv_prefix: [git, commit]
+    confirm: never
+  - id: git.switchc
+    argv_prefix: [git, switch, -c]
+    confirm: never
+  - id: git.checkoutb
+    argv_prefix: [git, checkout, -b]
+    confirm: never
+  - id: git.branch
+    argv_prefix: [git, branch]
+    deny_args: ["-d", "-D", "--delete"]
+    confirm: never
+  - id: go.test
+    argv_prefix: [go, test]
+    confirm: never
+  - id: go.build
+    argv_prefix: [go, build]
+    confirm: never
+  - id: npm.test
+    argv_prefix: [npm, test]
+    confirm: never
+  - id: npm.run
+    argv_prefix: [npm, run]
+    confirm: never
+  - id: pnpm.test
+    argv_prefix: [pnpm, test]
+    confirm: never
+  - id: pnpm.run
+    argv_prefix: [pnpm, run]
+    confirm: never
+  - id: yarn.test
+    argv_prefix: [yarn, test]
+    confirm: never
+  - id: cargo.test
+    argv_prefix: [cargo, test]
+    confirm: never
+  - id: cargo.build
+    argv_prefix: [cargo, build]
+    confirm: never
+  - id: make.bare
+    argv_exact: [make]
+    confirm: never
+  - id: make.test
+    argv_prefix: [make, test]
+    confirm: never
+  - id: make.build
+    argv_prefix: [make, build]
+    confirm: never
+  - id: fs.write
+    ops: [write]
+    deny_paths:
+      - .ctrl84/plan.md
+      - .ctrl84/permissions.yaml
+    confirm: never
+  - id: gh.pr.comment
+    argv_prefix: [gh, pr, comment]
+    confirm: never
+  - id: gh.pr.review
+    argv_prefix: [gh, pr, review]
+    confirm: never
+
+traits:
+  ReadOnly:
+    capabilities:
+      - git.status
+      - git.log
+      - git.diff
+      - git.show
+      - git.revparse
+      - git.remotev
+      - gh.pr.view
+      - gh.pr.list
+      - gh.pr.diff
+      - gh.pr.checks
+      - gh.issue.view
+      - gh.issue.list
+      - gh.run.view
+      - gh.run.list
+      - gh.repo.view
+      - fs.read
+  LocalDev:
+    include: [ReadOnly]
+    capabilities:
+      - git.add
+      - git.commit
+      - git.switchc
+      - git.checkoutb
+      - git.branch
+      - go.test
+      - go.build
+      - npm.test
+      - npm.run
+      - pnpm.test
+      - pnpm.run
+      - yarn.test
+      - cargo.test
+      - cargo.build
+      - make.bare
+      - make.test
+      - make.build
+      - fs.write
+  PRReviewer:
+    include: [ReadOnly]
+    capabilities:
+      - gh.pr.comment
+      - gh.pr.review
+  Orchestrator:
+    include: [ReadOnly]
+
+destructive:
+  - id: git_push_force
+  - id: git_push_protected
+  - id: git_push_current_protected
+  - id: git_reset_hard_upstream
+  - id: git_clean
+  - id: rm_recursive_outside
+  - id: sudo
+  - id: chmod_777
+  - id: chown
+  - id: publish
+  - id: container_remove

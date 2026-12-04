@@ -1,0 +1,156 @@
+package tui
+
+import (
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
+
+type paletteItem struct {
+	key   string
+	label string
+	desc  string
+	run   func(m *Model) tea.Cmd
+}
+
+var paletteItems = []paletteItem{
+	{key: "build", label: "Accept plan and build", desc: "Accept the pending proposal and start building", run: func(m *Model) tea.Cmd {
+		if len(m.proposals) > 0 {
+			m.acceptProposal(m.proposals[0])
+			return m.loadCmd()
+		}
+		if m.openRoot != "" {
+			m.note = "no pending proposal"
+		}
+		return nil
+	}},
+	{key: "settings", label: "Settings", desc: "Configure model, API key, and provider", run: func(m *Model) tea.Cmd { m.startSettings(); return nil }},
+	{key: "attention", label: "Attention queue", desc: "View pending permission requests", run: func(m *Model) tea.Cmd { m.screen = scrAttn; return nil }},
+	{key: "project", label: "New project", desc: "Register a new project", run: func(m *Model) tea.Cmd { return m.focusLine(scrInit, "directory path") }},
+	{key: "help", label: "Help", desc: "Toggle key bindings help", run: func(m *Model) tea.Cmd { m.help = true; return nil }},
+	{key: "quit", label: "Quit", desc: "Exit ctrl84", run: func(m *Model) tea.Cmd { return m.quit() }},
+}
+
+type paletteState struct {
+	query  string
+	sel    int
+	items  []paletteItem
+	active bool
+}
+
+func (m *Model) togglePalette() {
+	m.palette.active = !m.palette.active
+	if m.palette.active {
+		m.palette.query = ""
+		m.palette.sel = 0
+		m.palette.items = paletteItems
+	}
+}
+
+func (m *Model) paletteView(width, height int) string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("Command Palette") + "\n\n")
+
+	// Input line
+	prompt := dimStyle.Render("> ")
+	input := m.palette.query
+	if input == "" {
+		input = dimStyle.Render("type to filter...")
+	}
+	b.WriteString(prompt + input + "\n\n")
+
+	// Filtered items
+	filtered := m.filteredPalette()
+	if len(filtered) == 0 {
+		b.WriteString(dimStyle.Render("  no matches") + "\n")
+	} else {
+		for i, item := range filtered {
+			mark := "  "
+			if i == m.palette.sel {
+				mark = "> "
+			}
+			label := item.label
+			if i == m.palette.sel {
+				label = selStyle.Render(label)
+			}
+			b.WriteString(mark + label + "\n")
+			if i == m.palette.sel && item.desc != "" {
+				b.WriteString("    " + dimStyle.Render(item.desc) + "\n")
+			}
+		}
+	}
+
+	b.WriteString("\n" + dimStyle.Render("esc close  enter select  j/k move  type to filter") + "\n")
+
+	return lipgloss.NewStyle().Width(width).Render(b.String())
+}
+
+func (m *Model) filteredPalette() []paletteItem {
+	if m.palette.query == "" {
+		return m.palette.items
+	}
+	q := strings.ToLower(m.palette.query)
+	var out []paletteItem
+	for _, item := range m.palette.items {
+		if fuzzyMatch(q, strings.ToLower(item.label)) || fuzzyMatch(q, strings.ToLower(item.desc)) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (m *Model) paletteKey(k string) tea.Cmd {
+	switch k {
+	case "esc", "ctrl+c":
+		m.palette.active = false
+		return nil
+	case "enter":
+		filtered := m.filteredPalette()
+		if m.palette.sel >= 0 && m.palette.sel < len(filtered) {
+			m.palette.active = false
+			return filtered[m.palette.sel].run(m)
+		}
+		return nil
+	case "up", "k":
+		m.palette.sel--
+		filtered := m.filteredPalette()
+		if m.palette.sel < 0 {
+			m.palette.sel = len(filtered) - 1
+		}
+		return nil
+	case "down", "j":
+		m.palette.sel++
+		filtered := m.filteredPalette()
+		if m.palette.sel >= len(filtered) {
+			m.palette.sel = 0
+		}
+		return nil
+	case "backspace":
+		if len(m.palette.query) > 0 {
+			m.palette.query = m.palette.query[:len(m.palette.query)-1]
+			m.palette.sel = 0
+		}
+		return nil
+	default:
+		if len(k) == 1 && k[0] >= 32 && k[0] <= 126 {
+			m.palette.query += k
+			m.palette.sel = 0
+		}
+		return nil
+	}
+}
+
+func fuzzyMatch(query, target string) bool {
+	if query == "" {
+		return true
+	}
+	qi := 0
+	for _, r := range target {
+		if qi < len(query) && unicode.ToLower(r) == unicode.ToLower(rune(query[qi])) {
+			qi++
+		}
+	}
+	return qi == len(query)
+}
