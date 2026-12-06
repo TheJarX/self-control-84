@@ -16,6 +16,7 @@ type paletteItem struct {
 }
 
 var paletteItems = []paletteItem{
+	{key: "settings", label: "Settings", desc: "Configure model, API key, and provider", run: func(m *Model) tea.Cmd { m.startSettings(); return nil }},
 	{key: "build", label: "Accept plan and build", desc: "Accept the pending proposal and start building", run: func(m *Model) tea.Cmd {
 		if len(m.proposals) > 0 {
 			m.acceptProposal(m.proposals[0])
@@ -26,11 +27,11 @@ var paletteItems = []paletteItem{
 		}
 		return nil
 	}},
-	{key: "settings", label: "Settings", desc: "Configure model, API key, and provider", run: func(m *Model) tea.Cmd { m.startSettings(); return nil }},
 	{key: "attention", label: "Attention queue", desc: "View pending permission requests", run: func(m *Model) tea.Cmd { m.screen = scrAttn; return nil }},
 	{key: "project", label: "New project", desc: "Register a new project", run: func(m *Model) tea.Cmd { return m.focusLine(scrInit, "directory path") }},
 	{key: "help", label: "Help", desc: "Toggle key bindings help", run: func(m *Model) tea.Cmd { m.help = true; return nil }},
 	{key: "quit", label: "Quit", desc: "Exit ctrl84", run: func(m *Model) tea.Cmd { return m.quit() }},
+	// Build-related items appear only when relevant
 }
 
 type paletteState struct {
@@ -38,6 +39,7 @@ type paletteState struct {
 	sel    int
 	items  []paletteItem
 	active bool
+	insert bool
 }
 
 func (m *Model) togglePalette() {
@@ -46,6 +48,7 @@ func (m *Model) togglePalette() {
 		m.palette.query = ""
 		m.palette.sel = 0
 		m.palette.items = paletteItems
+		m.palette.insert = false
 	}
 }
 
@@ -82,7 +85,11 @@ func (m *Model) paletteView(width, height int) string {
 		}
 	}
 
-	b.WriteString("\n" + dimStyle.Render("esc close  enter select  j/k move  type to filter") + "\n")
+	if m.palette.insert {
+		b.WriteString(dimStyle.Render("[insert]  esc to view  type to filter") + "\n")
+	} else {
+		b.WriteString(dimStyle.Render("[view]  j/k move  i/a insert  enter select  esc close") + "\n")
+	}
 
 	return lipgloss.NewStyle().Width(width).Render(b.String())
 }
@@ -102,9 +109,19 @@ func (m *Model) filteredPalette() []paletteItem {
 }
 
 func (m *Model) paletteKey(k string) tea.Cmd {
+	if m.palette.insert {
+		return m.paletteInsertKey(k)
+	}
+	return m.paletteViewKey(k)
+}
+
+func (m *Model) paletteViewKey(k string) tea.Cmd {
 	switch k {
-	case "esc", "ctrl+c":
+	case "esc":
 		m.palette.active = false
+		return nil
+	case "i", "a":
+		m.palette.insert = true
 		return nil
 	case "enter":
 		filtered := m.filteredPalette()
@@ -125,6 +142,22 @@ func (m *Model) paletteKey(k string) tea.Cmd {
 		filtered := m.filteredPalette()
 		if m.palette.sel >= len(filtered) {
 			m.palette.sel = 0
+		}
+		return nil
+	}
+	return nil
+}
+
+func (m *Model) paletteInsertKey(k string) tea.Cmd {
+	switch k {
+	case "esc":
+		m.palette.insert = false
+		return nil
+	case "enter":
+		filtered := m.filteredPalette()
+		if m.palette.sel >= 0 && m.palette.sel < len(filtered) {
+			m.palette.active = false
+			return filtered[m.palette.sel].run(m)
 		}
 		return nil
 	case "backspace":
