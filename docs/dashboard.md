@@ -1,8 +1,8 @@
 # Dashboard
 
-`ctrl84` is one full-screen terminal UI. The mouse can select a row on the home screen, and the mouse wheel scrolls the chat. Everything else is keyboard.
+`ctrl84` is one full-screen terminal UI. The mouse can select rows, focus panes, and scroll content. Left-click on the chat to focus it; left-click on the work list to focus the work pane. The mouse wheel scrolls whichever pane is under the cursor. `Ctrl+C` always quits; `Esc` closes overlays and view modes.
 
-Press `?` to toggle the key list. `ctrl+c` always quits.
+Press `?` to toggle the key list.
 
 ## Home
 
@@ -65,9 +65,11 @@ The chat pane is the transcript, a status line, and the input. Press Enter to se
 
 Your lines stay plain text. Orchestrator replies are rendered when drawn: headings, lists, and fenced code blocks. The renderer is a small in-tree one. The database keeps the Markdown the model returned. While a reply is streaming, the draft is shown with a cursor.
 
-The chat has two modes. Insert is the default when you focus it: every letter types, including `z`, `j`, `k`, and `q`. Enter sends. `esc` leaves insert and enters view mode. In view mode, `j` and `k` scroll, `z` maximizes the chat, and `i` or `a` returns to insert without typing that letter. `Enter` in view mode accepts a pending proposal (when no question is active). `q` in view mode is the back key.
+The chat has two modes. Insert is the default when you focus it: every letter types, including `z`, `j`, `k`, and `q`. Enter sends. `esc` leaves insert and enters view mode. In view mode, `j` and `k` scroll, `z` maximizes the chat, and `i` or `a` returns to insert without typing that letter. `Enter` in view mode accepts a pending proposal (when no question is active). `q` in view mode is the back key. `Y` or `Ctrl+Shift+C` copies the selected message to the clipboard; if none is selected, the latest orchestrator reply is copied instead.
 
 New messages pin the transcript to the bottom. Up, Down, Page Up, and Page Down scroll in both modes. The work list does not move while the chat is focused.
+
+Bracketed paste is supported: pasting text works in the chat input, task/effort names, the Settings fields, and the command palette query. Press `Ctrl+V` or use your terminal's paste shortcut — the pasted content is inserted at the cursor position.
 
 `@` opens a file list for the project while you are in insert mode. Typing after `@` narrows it. The list skips `.git` and `.ctrl84/worktrees`, and it includes `plan.md` and the other files under `.ctrl84`. Up and Down move. Enter or Tab inserts `@relative/path` and closes the list. Esc closes the list and leaves the `@` in the input. The transcript shows the `@path` token. The model is told to read that file. The file body is not pasted into the prompt. A path that does not exist stays as text.
 
