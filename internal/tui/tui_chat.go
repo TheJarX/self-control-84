@@ -108,16 +108,17 @@ func (m *Model) viewKey(k string) tea.Cmd {
 		m.pageChat(true)
 	case "z":
 		m.toggleFocusedMax()
-	case "a":
-		if len(m.proposals) > 0 {
-			m.acceptProposal(m.proposals[0])
-			return m.loadCmd()
+	case "a", "i":
+		m.chatInsert = true
+		return m.input.Focus()
+	case "enter":
+		if m.question.ID == 0 || m.question.Status != "pending" {
+			if len(m.proposals) > 0 {
+				m.acceptProposal(m.proposals[0])
+				return m.loadCmd()
+			}
 		}
-		m.chatInsert = true
-		return m.input.Focus()
-	case "i":
-		m.chatInsert = true
-		return m.input.Focus()
+		return nil
 	case "esc":
 		if m.chatMax || m.workMax {
 			m.chatMax = false

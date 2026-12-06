@@ -160,6 +160,9 @@ type Model struct {
 	suggestions   []store.Suggestion
 	suggestSel    int
 	suggestActive bool
+
+	lastScreen screen
+	lastFocus  focusPane
 }
 
 type settingsForm struct {
@@ -298,9 +301,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteStartMsg, tea.PasteEndMsg:
 		return m, nil
 	case tea.PasteMsg:
-		if m.screen == scrSettings && m.sett.insert {
-			m.settPaste(msg.Content)
-		}
+		m.handlePaste(msg.Content)
 		return m, nil
 	case procMsg:
 		if msg.failed {
@@ -394,17 +395,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
+	k := keyOf(msg)
+	if k == "ctrl+c" {
+		return m.quit()
+	}
 	if m.palette.active {
-		k := keyOf(msg)
 		if k == "ctrl+p" {
 			m.togglePalette()
 			return nil
 		}
 		return m.paletteKey(k)
-	}
-	k := keyOf(msg)
-	if k == "ctrl+c" {
-		return m.quit()
 	}
 	if k == "ctrl+p" {
 		m.togglePalette()
@@ -1599,6 +1599,31 @@ func (m *Model) deterministicReport(doc plan.Doc, tasks []task.File) string {
 		b.WriteString(fmt.Sprintf("- **%s** (%s): %s\n", tf.ID, tf.Status, tf.Summary))
 	}
 	return b.String()
+}
+
+func (m *Model) handlePaste(text string) {
+	if m.palette.active && m.palette.insert {
+		m.palette.query += text
+		m.palette.sel = 0
+		return
+	}
+	if m.screen == scrSettings && m.sett.insert {
+		m.sett.dirty = true
+		switch m.sett.focus {
+		case settFieldURL:
+			m.sett.draft.BaseURL += text
+		case settFieldModel:
+			m.sett.draft.Name += text
+		case settFieldKey:
+			m.sett.draft.APIKey += text
+		}
+		return
+	}
+	if m.composing() {
+		old := m.input.Value()
+		m.input.SetValue(old + text)
+		return
+	}
 }
 
 func (m *Model) back() tea.Cmd {
