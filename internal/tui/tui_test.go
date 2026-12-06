@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/thejarx/self-control-84/internal/effort"
 	"github.com/thejarx/self-control-84/internal/plan"
 	"github.com/thejarx/self-control-84/internal/project"
@@ -821,6 +823,245 @@ func TestDashboardStartsPendingSpawn(t *testing.T) {
 	got, err := task.Load(tf.Path)
 	if err != nil || got.Status != task.StatusInProgress {
 		t.Fatalf("status %s %v", got.Status, err)
+	}
+}
+
+func TestChatViewInsertAndProposalKeys(t *testing.T) {
+	root := t.TempDir()
+	cfg := t.TempDir()
+	if err := project.Init(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	db := openDB(t, cfg)
+	if err := db.InsertOrchestrator(store.Orchestrator{
+		ID: "orch-abcdef01", SessionID: "sess", ProjectPath: root, Status: "running",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := "# Proposed\n\n## Goals\n- Ship\n"
+	id, err := db.InsertProposal(store.Proposal{
+		OrchestratorID: "orch-abcdef01", ProjectPath: root,
+		Body: body, Display: "plan", Status: "pending",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(Config{ConfigDir: cfg, SessionID: "sess", DB: db, CWD: root})
+	m.openRoot = root
+	m.orchLiveID = "orch-abcdef01"
+	m.screen = scrPlan
+	m.focus = focusChat
+	m.proposals = []store.Proposal{{ID: id, ProjectPath: root, Body: body, Status: "pending"}}
+
+	m.onKey(tea.KeyPressMsg{Text: "a"})
+	if !m.chatInsert {
+		t.Fatal("a should enter insert mode even with a pending proposal")
+	}
+	pending, err := db.PendingProposals(root)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("a accepted the proposal: %v %+v", err, pending)
+	}
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyEsc})
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	doc, err := plan.Load(root)
+	if err != nil || !strings.Contains(doc.Body, "# Proposed") {
+		t.Fatalf("enter did not accept proposal: %v %q", err, doc.Body)
+	}
+}
+
+func TestModifiedKeysAndPaletteModes(t *testing.T) {
+	ctrlC := tea.KeyPressMsg{Code: 'c', Text: "c", Mod: tea.ModCtrl}
+	shiftCopy := tea.KeyPressMsg{Code: 'c', Text: "C", Mod: tea.ModCtrl | tea.ModShift}
+	if got := keyOf(ctrlC); got != "ctrl+c" {
+		t.Fatalf("ctrl+c = %q", got)
+	}
+	if got := keyOf(shiftCopy); got != "ctrl+shift+c" {
+		t.Fatalf("ctrl+shift+c = %q", got)
+	}
+
+	m := New(Config{SessionID: "sess"})
+	m.togglePalette()
+	if m.palette.insert || m.palette.items[0].key != "settings" {
+		t.Fatalf("unsafe palette default: %+v", m.palette)
+	}
+	m.onKey(tea.KeyPressMsg{Text: "j"})
+	if m.palette.sel != 1 {
+		t.Fatalf("view j selected %d", m.palette.sel)
+	}
+	m.onKey(tea.KeyPressMsg{Text: "i"})
+	m.onKey(tea.KeyPressMsg{Text: "j"})
+	m.onKey(tea.KeyPressMsg{Text: "é"})
+	if m.palette.query != "jé" {
+		t.Fatalf("query %q", m.palette.query)
+	}
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.palette.query != "j" {
+		t.Fatalf("unicode backspace %q", m.palette.query)
+	}
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if !m.palette.active || m.palette.insert {
+		t.Fatal("first esc should return palette to view mode")
+	}
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.palette.active {
+		t.Fatal("second esc should close palette")
+	}
+	if !fuzzyMatch("mé", "México") {
+		t.Fatal("unicode fuzzy match failed")
+	}
+
+	db := openDB(t, t.TempDir())
+	m = New(Config{ConfigDir: t.TempDir(), SessionID: "sess", DB: db})
+	m.palette.active = true
+	if cmd := m.onKey(ctrlC); cmd == nil {
+		t.Fatal("ctrl+c did not quit behind the palette")
+	}
+}
+
+func TestPasteRoutingCursorAndOverlayIsolation(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.md"), []byte("note"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := New(Config{SessionID: "sess"})
+	m.openRoot = root
+	m.screen = scrPlan
+	m.focus = focusChat
+	m.chatInsert = true
+	m.input.Focus()
+	m.input.SetValue("ab")
+	m.input.SetCursor(1)
+	m.Update(tea.PasteMsg{Content: "λ"})
+	if got := m.input.Value(); got != "aλb" {
+		t.Fatalf("cursor paste %q", got)
+	}
+
+	m.input.SetValue("")
+	m.input.CursorEnd()
+	m.Update(tea.PasteMsg{Content: "@"})
+	if !m.mentionOpen {
+		t.Fatal("paste did not refresh mentions")
+	}
+
+	m.input.SetValue("draft")
+	m.palette.active = true
+	m.palette.insert = false
+	m.Update(tea.PasteMsg{Content: "hidden"})
+	if m.input.Value() != "draft" || m.palette.query != "" {
+		t.Fatalf("view palette pasted into hidden state: %q %q", m.input.Value(), m.palette.query)
+	}
+	m.palette.insert = true
+	m.Update(tea.PasteMsg{Content: "j λ\n"})
+	if m.input.Value() != "draft" || m.palette.query != "j λ " {
+		t.Fatalf("palette paste: input %q query %q", m.input.Value(), m.palette.query)
+	}
+	m.palette.active = false
+	m.help = true
+	m.Update(tea.PasteMsg{Content: "hidden"})
+	if m.input.Value() != "draft" {
+		t.Fatalf("help allowed hidden paste %q", m.input.Value())
+	}
+
+	m.help = false
+	m.screen = scrInit
+	m.input.SetValue("ab")
+	m.input.SetCursor(1)
+	m.Update(tea.PasteMsg{Content: "λ"})
+	if got := m.input.Value(); got != "aλb" {
+		t.Fatalf("line input cursor paste %q", got)
+	}
+}
+
+func TestSettingsInputOriginAndSaveRestoration(t *testing.T) {
+	m := New(Config{ConfigDir: t.TempDir(), SessionID: "sess"})
+	m.screen = scrPlan
+	m.focus = focusChat
+	m.chatInsert = true
+	m.input.SetValue("draft")
+	m.startSettings()
+	if m.sett.insert || m.lastScreen != scrPlan || m.lastFocus != focusChat {
+		t.Fatalf("settings start: %+v origin %v/%v", m.sett, m.lastScreen, m.lastFocus)
+	}
+	m.startSettings()
+	if m.lastScreen != scrPlan {
+		t.Fatalf("reentry overwrote origin %v", m.lastScreen)
+	}
+	if m.input.Value() != "draft" {
+		t.Fatalf("settings cleared draft %q", m.input.Value())
+	}
+
+	m.sett.insert = true
+	m.onKey(tea.KeyPressMsg{Text: "λ"})
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if m.sett.draft.BaseURL != "λ" {
+		t.Fatalf("settings input %q", m.sett.draft.BaseURL)
+	}
+	m.Update(tea.PasteMsg{Content: " 模型\nx"})
+	if m.sett.draft.BaseURL != "λ 模型 x" {
+		t.Fatalf("settings paste %q", m.sett.draft.BaseURL)
+	}
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.sett.draft.BaseURL != "λ 模型 " || !utf8.ValidString(m.sett.draft.BaseURL) {
+		t.Fatalf("settings backspace %q", m.sett.draft.BaseURL)
+	}
+	m.settViewKey("esc")
+	if m.screen != scrPlan || m.focus != focusChat || m.input.Value() != "draft" {
+		t.Fatalf("cancel origin %v/%v draft %q", m.screen, m.focus, m.input.Value())
+	}
+
+	m.startSettings()
+	m.Update(settingsSaveMsg{ok: true})
+	if m.screen != scrPlan || m.focus != focusChat {
+		t.Fatalf("save origin %v/%v", m.screen, m.focus)
+	}
+}
+
+func TestClipboardUsesLatestOrchestratorReply(t *testing.T) {
+	chats := []store.Chat{
+		{ID: 1, Role: "orchestrator", Body: "old"},
+		{ID: 2, Role: "user", Body: "latest user"},
+		{ID: 3, Role: "orchestrator", Body: "**new**"},
+	}
+	if body, ok := latestOrchestratorReply(chats); !ok || body != "**new**" {
+		t.Fatalf("latest %q %v", body, ok)
+	}
+	m := New(Config{SessionID: "sess"})
+	m.chats = chats
+	m.screen = scrPlan
+	m.focus = focusChat
+	if cmd := m.onKey(tea.KeyPressMsg{Text: "Y"}); cmd == nil {
+		t.Fatal("Y did not issue clipboard command")
+	}
+	copyKey := tea.KeyPressMsg{Code: 'c', Text: "C", Mod: tea.ModCtrl | tea.ModShift}
+	if cmd := m.onKey(copyKey); cmd == nil {
+		t.Fatal("ctrl+shift+c did not issue clipboard command")
+	}
+	m.chats = nil
+	if cmd := m.copyLatestReply(); cmd != nil || m.note != "nothing to copy" {
+		t.Fatalf("empty copy: %v %q", cmd, m.note)
+	}
+}
+
+func TestPlanFooterFitsTerminalCellWidth(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.goals = []string{"one", "two"}
+	m.goalMarks = []string{"done", ""}
+	m.orchActivity = "工具"
+	m.workingTotal = 2
+	m.proposalCount = 1
+	for _, width := range []int{0, 1, 2, 20, 40, 80, 120} {
+		m.width = width
+		footer := m.planFooter()
+		if !utf8.ValidString(footer) {
+			t.Fatalf("invalid UTF-8 at %d: %q", width, footer)
+		}
+		if got := lipgloss.Width(footer); got > width {
+			t.Fatalf("footer width %d exceeds %d: %q", got, width, footer)
+		}
+	}
+	m.width = 120
+	if footer := m.planFooter(); !strings.Contains(footer, "1/2") || !strings.Contains(footer, "50%") {
+		t.Fatalf("footer lost progress %q", footer)
 	}
 }
 
