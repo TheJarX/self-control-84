@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"syscall"
 
 	"github.com/thejarx/self-control-84/internal/permissions"
 	"github.com/thejarx/self-control-84/internal/redact"
@@ -67,31 +68,51 @@ func (e *Executor) Run(ctx context.Context, project string, traits, grants []str
 }
 
 // Execute runs an already approved command and redacts its output.
+// It kills the entire process group on timeout or cancellation to prevent
+// background processes from holding stdout/stderr pipes open indefinitely.
 func (e *Executor) Execute(ctx context.Context, project string, argv []string) (string, string, int, error) {
 	if len(argv) == 0 {
 		return "", "", 0, fmt.Errorf("command argv is empty")
 	}
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = project
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var stdout, stderr capBuffer
 	stdout.max = maxCapture
 	stderr.max = maxCapture
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
-	exit := 0
-	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			exit = ee.ExitCode()
-			err = nil
-		} else if ctx.Err() != nil {
-			return "", "", 0, ctx.Err()
-		} else {
-			return "", "", 0, err
-		}
+	if err := cmd.Start(); err != nil {
+		return "", "", 0, err
 	}
-	return e.finish(&stdout), e.finish(&stderr), exit, nil
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+	select {
+	case <-ctx.Done():
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-done
+		return "", "", 0, ctx.Err()
+	case err := <-done:
+		exit := 0
+		if err != nil {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
+				exit = ee.ExitCode()
+				err = nil
+			} else if ctx.Err() != nil {
+				return "", "", 0, ctx.Err()
+			} else {
+				return "", "", 0, err
+			}
+		}
+		// Kill any remaining processes in the group after the main command
+		// exits. This handles shell commands that background a job and then
+		// exit, leaving the background job with inherited pipes.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		return e.finish(&stdout), e.finish(&stderr), exit, nil
+	}
 }
 
 func (e *Executor) finish(b *capBuffer) string {
