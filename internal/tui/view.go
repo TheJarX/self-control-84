@@ -45,8 +45,8 @@ S              skip a goal
 C              cancel the current build
 o              view completion results
 P              permission suggestions
-Y              copy selected message to clipboard
-ctrl+shift+c   copy selected message to clipboard (alternative)
+Y              copy selected text or message to clipboard
+ctrl+shift+c   copy selected text or message to clipboard (alternative)
 q              back, or quit from the dashboard
 ?              toggle this help
 ctrl+c         quit

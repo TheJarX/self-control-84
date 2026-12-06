@@ -69,6 +69,8 @@ The chat has two modes. Insert is the default when you focus it: every letter ty
 
 New messages pin the transcript to the bottom. Up, Down, Page Up, and Page Down scroll in both modes. The work list does not move while the chat is focused.
 
+**Mouse selection:** Click and drag across chat messages to select raw Markdown text. The selected range is highlighted in reverse video. Press `Y` or `Ctrl+Shift+C` to copy the selection to your clipboard. `Esc` cancels the selection. For native terminal text selection, hold `Shift` while dragging.
+
 Bracketed paste is supported: pasting text works in the chat input, task/effort names, the Settings fields, and the command palette query. Press `Ctrl+V` or use your terminal's paste shortcut — the pasted content is inserted at the cursor position.
 
 `@` opens a file list for the project while you are in insert mode. Typing after `@` narrows it. The list skips `.git` and `.ctrl84/worktrees`, and it includes `plan.md` and the other files under `.ctrl84`. Up and Down move. Enter or Tab inserts `@relative/path` and closes the list. Esc closes the list and leaves the `@` in the input. The transcript shows the `@path` token. The model is told to read that file. The file body is not pasted into the prompt. A path that does not exist stays as text.
