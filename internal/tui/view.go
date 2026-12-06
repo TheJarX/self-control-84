@@ -54,6 +54,7 @@ ctrl+c         quit
 func (m *Model) View() tea.View {
 	body, hits := m.render()
 	m.hits = hits
+	m.buildRegions()
 	v := tea.NewView(body)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion

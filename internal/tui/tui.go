@@ -163,6 +163,10 @@ type Model struct {
 
 	lastScreen screen
 	lastFocus  focusPane
+
+	mouseRegions []hitRegion
+	selState     selState
+	chatLines    []string
 }
 
 type settingsForm struct {
@@ -261,6 +265,7 @@ func New(cfg Config) *Model {
 		dashSel:       1,
 		width:         80,
 		height:        24,
+		selState:      selState{},
 	}
 }
 
@@ -283,18 +288,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.MouseClickMsg:
-		if msg.Button == tea.MouseLeft {
-			m.click(msg.X, msg.Y)
-		}
+		m.mouseClick(msg.X, msg.Y, msg.Button)
+		return m, nil
+	case tea.MouseMotionMsg:
+		m.mouseMotion(msg.X, msg.Y, msg.Button)
+		return m, nil
+	case tea.MouseReleaseMsg:
+		m.mouseRelease(msg.X, msg.Y, msg.Button)
 		return m, nil
 	case tea.MouseWheelMsg:
-		if m.screen == scrPlan && m.focus == focusChat && !m.mentionOpen {
-			if msg.Button == tea.MouseWheelUp {
-				m.scrollChat(-3)
-			} else if msg.Button == tea.MouseWheelDown {
-				m.scrollChat(3)
-			}
-		}
+		m.mouseWheel(msg.X, msg.Y, msg.Button)
 		return m, nil
 	case tea.KeyPressMsg:
 		return m, m.onKey(msg)
