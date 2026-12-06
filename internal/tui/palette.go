@@ -139,6 +139,10 @@ func (m *Model) paletteInsertKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "backspace":
 		m.palette.query = handleBackspace(m.palette.query)
 		m.palette.sel = 0
+	case "up":
+		m.movePaletteSelection(-1)
+	case "down":
+		m.movePaletteSelection(1)
 	default:
 		if printableText(msg.Text) {
 			m.palette.query += msg.Text

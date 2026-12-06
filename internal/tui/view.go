@@ -44,8 +44,8 @@ S              skip a goal
 C              cancel the current build
 o              view completion results
 P              permission suggestions
-Y              copy latest orchestrator reply as Markdown
-ctrl+shift+c   copy latest orchestrator reply as Markdown
+Y              copy latest reply (chat view mode)
+ctrl+shift+c   copy latest reply (chat view mode; terminal dependent)
 q              back, or quit from the dashboard
 ?              toggle this help
 ctrl+c         quit
@@ -281,7 +281,7 @@ func (m *Model) planFooter() string {
 	default:
 		help = "j/k row  J/K section  tab chat  z plan  enter agent  n spawn  q back"
 	}
-	line := m.statusBarLine() + "  " + help
+	line := help + "  " + m.statusBarLine()
 	if m.width <= 0 {
 		return ""
 	}

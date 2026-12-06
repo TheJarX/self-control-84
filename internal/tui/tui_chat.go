@@ -111,14 +111,6 @@ func (m *Model) viewKey(k string) tea.Cmd {
 	case "a", "i":
 		m.chatInsert = true
 		return m.input.Focus()
-	case "enter":
-		if m.question.ID == 0 || m.question.Status != "pending" {
-			if len(m.proposals) > 0 {
-				m.acceptProposal(m.proposals[0])
-				return m.loadCmd()
-			}
-		}
-		return nil
 	case "Y", "ctrl+shift+c":
 		return m.copyLatestReply()
 	case "esc":

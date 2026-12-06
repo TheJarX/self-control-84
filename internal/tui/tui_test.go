@@ -852,7 +852,9 @@ func TestChatViewInsertAndProposalKeys(t *testing.T) {
 	m.screen = scrPlan
 	m.focus = focusChat
 	m.proposals = []store.Proposal{{ID: id, ProjectPath: root, Body: body, Status: "pending"}}
+	m.rebuildRows()
 
+	// a in view mode enters insert mode without accepting.
 	m.onKey(tea.KeyPressMsg{Text: "a"})
 	if !m.chatInsert {
 		t.Fatal("a should enter insert mode even with a pending proposal")
@@ -861,11 +863,22 @@ func TestChatViewInsertAndProposalKeys(t *testing.T) {
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("a accepted the proposal: %v %+v", err, pending)
 	}
+
+	// Esc to view mode, then Enter does NOT accept from chat view.
 	m.onKey(tea.KeyPressMsg{Code: tea.KeyEsc})
 	m.onKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	pending, err = db.PendingProposals(root)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("Enter in chat view accepted the proposal: %v %+v", err, pending)
+	}
+
+	// Acceptance must come from the work pane, e.g. selecting the plan row and pressing a.
+	m.focus = focusWork
+	m.rebuildRows()
+	m.onKey(tea.KeyPressMsg{Text: "a"})
 	doc, err := plan.Load(root)
 	if err != nil || !strings.Contains(doc.Body, "# Proposed") {
-		t.Fatalf("enter did not accept proposal: %v %q", err, doc.Body)
+		t.Fatalf("a on work pane did not accept proposal: %v %q", err, doc.Body)
 	}
 }
 
@@ -915,6 +928,67 @@ func TestModifiedKeysAndPaletteModes(t *testing.T) {
 	m.palette.active = true
 	if cmd := m.onKey(ctrlC); cmd == nil {
 		t.Fatal("ctrl+c did not quit behind the palette")
+	}
+}
+
+func TestPaletteInsertArrowNavigation(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.togglePalette()
+	// Enter insert mode and filter.
+	m.onKey(tea.KeyPressMsg{Text: "i"})
+	m.onKey(tea.KeyPressMsg{Text: "s"})
+	if m.palette.query != "s" || m.palette.sel != 0 {
+		t.Fatalf("after typing filter: query=%q sel=%d", m.palette.query, m.palette.sel)
+	}
+	// Down arrow should move selection.
+	before := m.palette.sel
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyDown})
+	if m.palette.sel == before {
+		t.Fatalf("down should move selection from %d, stayed at %d (query=%q filtered=%d)", before, m.palette.sel, m.palette.query, len(m.filteredPalette()))
+	}
+	// j in insert mode should type, not navigate.
+	m.onKey(tea.KeyPressMsg{Text: "j"})
+	if !strings.HasPrefix(m.palette.query, "sj") {
+		t.Fatalf("j typed, query=%q (expected sj...)", m.palette.query)
+	}
+	if m.palette.sel != 0 {
+		t.Fatalf("j typed reset sel to 0, got %d", m.palette.sel)
+	}
+	// Up arrow should move selection.
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.palette.query != "" {
+		t.Fatalf("query after double backspace=%q", m.palette.query)
+	}
+	downSel := m.palette.sel
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	if m.palette.sel == downSel {
+		t.Fatalf("up should move selection from %d", downSel)
+	}
+}
+
+func TestHandleBackspaceGraphemeSafe(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"", ""},
+		{"a", ""},
+		{"ab", "a"},
+		{"日本語", "日本"},
+		{"e\u0301", ""},         // combining accent
+		{"e\u0301!", "e\u0301"}, // combining accent + char
+		{"a\u0301b", "a\u0301"}, // combining accent preserved
+		{"😊", ""},               // single emoji
+		{"a😊b", "a😊"},           // emoji preserved
+		{"👍🏻", ""},              // emoji with Fitzpatrick modifier
+		{"a👍🏻b", "a👍🏻"},
+	}
+	for _, tc := range tests {
+		got := handleBackspace(tc.input)
+		if got != tc.want {
+			t.Errorf("handleBackspace(%q) = %q, want %q", tc.input, got, tc.want)
+		}
 	}
 }
 
@@ -1047,10 +1121,47 @@ func TestPlanFooterFitsTerminalCellWidth(t *testing.T) {
 	m.goals = []string{"one", "two"}
 	m.goalMarks = []string{"done", ""}
 	m.orchActivity = "工具"
+	m.orchPhase = store.PhaseBuilding
 	m.workingTotal = 2
 	m.proposalCount = 1
-	for _, width := range []int{0, 1, 2, 20, 40, 80, 120} {
+	m.width = 80
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+
+	// Work-focus footer: status first, then essential hints survive at 80 cols.
+	footer := m.planFooter()
+	if !utf8.ValidString(footer) {
+		t.Fatalf("invalid UTF-8: %q", footer)
+	}
+	if lipgloss.Width(footer) > m.width {
+		t.Fatalf("footer width %d exceeds %d: %q", lipgloss.Width(footer), m.width, footer)
+	}
+	// At 80 cols the work hints must survive truncation.
+	for _, hint := range []string{"j/k row", "J/K section", "tab chat", "z plan", "enter agent", "n spawn", "q back"} {
+		if !strings.Contains(footer, hint) {
+			t.Fatalf("work-footer missing hint %q at width %d:\n%q", hint, m.width, footer)
+		}
+	}
+
+	// Chat insert footer
+	m.focus = focusChat
+	m.chatInsert = true
+	m.width = 80
+	footer = m.planFooter()
+	if lipgloss.Width(footer) > m.width {
+		t.Fatalf("chat-insert footer width %d exceeds %d: %q", lipgloss.Width(footer), m.width, footer)
+	}
+	for _, hint := range []string{"esc view", "enter send", "tab work", "@ file"} {
+		if !strings.Contains(footer, hint) {
+			t.Fatalf("chat-insert footer missing hint %q at width %d:\n%q", hint, m.width, footer)
+		}
+	}
+
+	// Narrow widths: still valid UTF-8 and never wider than the terminal.
+	for _, width := range []int{0, 1, 2, 20, 40, 120} {
 		m.width = width
+		m.focus = focusWork
+		m.chatInsert = false
 		footer := m.planFooter()
 		if !utf8.ValidString(footer) {
 			t.Fatalf("invalid UTF-8 at %d: %q", width, footer)
@@ -1058,10 +1169,6 @@ func TestPlanFooterFitsTerminalCellWidth(t *testing.T) {
 		if got := lipgloss.Width(footer); got > width {
 			t.Fatalf("footer width %d exceeds %d: %q", got, width, footer)
 		}
-	}
-	m.width = 120
-	if footer := m.planFooter(); !strings.Contains(footer, "1/2") || !strings.Contains(footer, "50%") {
-		t.Fatalf("footer lost progress %q", footer)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/rivo/uniseg"
 	"github.com/thejarx/self-control-84/internal/model"
 	"github.com/thejarx/self-control-84/internal/project"
 )
@@ -216,11 +217,15 @@ func (m *Model) settViewKey(k string) tea.Cmd {
 }
 
 func handleBackspace(val string) string {
-	runes := []rune(val)
-	if len(runes) > 0 {
-		return string(runes[:len(runes)-1])
+	if val == "" {
+		return val
 	}
-	return val
+	gr := uniseg.NewGraphemes(val)
+	lastStart := 0
+	for gr.Next() {
+		lastStart, _ = gr.Positions()
+	}
+	return val[:lastStart]
 }
 
 func printableText(text string) bool {
