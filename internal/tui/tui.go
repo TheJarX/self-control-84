@@ -287,8 +287,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.MouseClickMsg:
-		m.mouseClick(msg.X, msg.Y, msg.Button)
-		return m, nil
+		return m, m.mouseClick(msg.X, msg.Y, msg.Button)
 	case tea.MouseMotionMsg:
 		m.mouseMotion(msg.X, msg.Y, msg.Button)
 		return m, nil
@@ -306,6 +305,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clipboardMsg:
 		if msg.err != nil {
 			m.note = msg.err.Error()
+		} else if msg.label != "" {
+			m.note = msg.label + " copied"
 		}
 		return m, nil
 	case procMsg:

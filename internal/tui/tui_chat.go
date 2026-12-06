@@ -312,7 +312,7 @@ func (m *Model) copyLatestReply() tea.Cmd {
 		return nil
 	}
 	m.note = "reply copied"
-	return writeClipboard(body)
+	return writeClipboard(body, "reply")
 }
 
 func (m *Model) kickSpawns() {

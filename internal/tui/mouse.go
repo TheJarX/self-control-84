@@ -121,23 +121,29 @@ func (m *Model) chatPaneOrigin() (int, bool) {
 	return 0, true
 }
 
-func (m *Model) mouseClick(x, y int, btn tea.MouseButton) {
+func (m *Model) mouseClick(x, y int, btn tea.MouseButton) tea.Cmd {
 	if btn != tea.MouseLeft {
-		return
+		return nil
 	}
 	if m.palette.active || m.help {
-		return
+		return nil
+	}
+	// Finalize any pending press from a previous click (X10 terminals never
+	// send MouseReleaseMsg, so the next click is the implicit release).
+	var prevCmd tea.Cmd
+	if m.selState.pressed {
+		prevCmd = m.finalizeSelection()
 	}
 	switch m.screen {
 	case scrDash:
 		if m.hits.nProjects > 0 && y >= m.hits.projectRow0 && y < m.hits.projectRow0+m.hits.nProjects {
 			m.dashSel = y - m.hits.projectRow0
 		}
-		return
+		return prevCmd
 	case scrPlan:
 		idx, ok := hit(m.mouseRegions, x, y)
 		if !ok {
-			return
+			return prevCmd
 		}
 		reg := m.mouseRegions[idx]
 		if reg.kind == mouseScrollChat {
@@ -149,21 +155,20 @@ func (m *Model) mouseClick(x, y int, btn tea.MouseButton) {
 				m.input.Blur()
 				m.newSelection(x, y)
 			} else {
-				// Click on separator, status, or input area: focus chat and enter insert.
 				m.clearSelection()
 				m.focus = focusChat
 				m.chatInsert = true
 				_ = m.input.Focus()
 			}
 		} else {
-			// Work pane click.
 			m.clearSelection()
 			m.focus = focusWork
 			m.chatInsert = false
 			m.input.Blur()
 		}
-		return
+		return prevCmd
 	}
+	return prevCmd
 }
 
 func (m *Model) mouseMotion(x, y int, btn tea.MouseButton) {
@@ -192,23 +197,27 @@ func (m *Model) mouseMotion(x, y int, btn tea.MouseButton) {
 	_ = x
 }
 
-func (m *Model) mouseRelease(x, y int, btn tea.MouseButton) tea.Cmd {
-	if !m.selState.pressed {
-		return nil
-	}
+func (m *Model) finalizeSelection() tea.Cmd {
 	m.selState.pressed = false
 	if m.selState.dragging {
 		m.selState.dragging = false
-		if m.selState.vStart == m.selState.vEnd {
-			m.clearSelection()
-			return nil
+		if m.selState.vStart != m.selState.vEnd {
+			return m.copySelection()
 		}
-		return m.copySelection()
+		m.clearSelection()
+		return nil
 	}
 	// Click without drag: enter insert mode.
 	m.clearSelection()
 	m.chatInsert = true
 	return m.input.Focus()
+}
+
+func (m *Model) mouseRelease(x, y int, btn tea.MouseButton) tea.Cmd {
+	if !m.selState.pressed {
+		return nil
+	}
+	return m.finalizeSelection()
 }
 
 func (m *Model) mouseWheel(x, y int, btn tea.MouseButton) {
@@ -299,7 +308,7 @@ func (m *Model) copySelection() tea.Cmd {
 		return nil
 	}
 	m.note = "selection copied"
-	return writeClipboard(text)
+	return writeClipboard(text, "selection")
 }
 
 func (m *Model) highlightSelection(view string) string {

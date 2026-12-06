@@ -15,23 +15,19 @@ type clipboardMsg struct {
 
 var writeClipboard = defaultClipboardWriter
 
-func defaultClipboardWriter(text string) tea.Cmd {
+func defaultClipboardWriter(text, label string) tea.Cmd {
 	if runtime.GOOS == "darwin" {
 		return func() tea.Msg {
 			cmd := exec.Command("pbcopy")
 			cmd.Stdin = strings.NewReader(text)
 			if err := cmd.Run(); err != nil {
-				return clipboardMsg{err: err}
+				return clipboardMsg{label: label, err: err}
 			}
-			return clipboardMsg{}
+			return clipboardMsg{label: label}
 		}
 	}
 	return func() tea.Msg {
 		_ = tea.SetClipboard(text)()
-		return clipboardMsg{}
+		return clipboardMsg{label: label}
 	}
-}
-
-func copyText(text string) tea.Cmd {
-	return writeClipboard(text)
 }

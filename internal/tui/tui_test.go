@@ -1094,25 +1094,35 @@ func TestClipboardMsgUpdatesNote(t *testing.T) {
 	m := New(Config{SessionID: "sess"})
 	m.note = ""
 	// Error sets note to error message.
-	_, cmd := m.Update(clipboardMsg{err: io.EOF})
+	_, cmd := m.Update(clipboardMsg{label: "selection", err: io.EOF})
 	if cmd != nil {
 		t.Fatal("clipboardMsg should not produce a cmd")
 	}
 	if !strings.Contains(m.note, "EOF") {
 		t.Fatalf("expected error note, got %q", m.note)
 	}
+	// Success with label sets note.
 	m.note = ""
-	_, cmd = m.Update(clipboardMsg{})
+	_, cmd = m.Update(clipboardMsg{label: "selection"})
 	if cmd != nil {
-		t.Fatal("clipboardMsg with nil err should not produce cmd")
+		t.Fatal("clipboardMsg should not produce cmd")
 	}
-	if m.note != "" {
-		t.Fatalf("successful clipboardMsg should not change note, got %q", m.note)
+	if m.note != "selection copied" {
+		t.Fatalf("expected 'selection copied', got %q", m.note)
+	}
+	// Empty label should not change note.
+	m.note = "unchanged"
+	_, cmd = m.Update(clipboardMsg{label: ""})
+	if cmd != nil {
+		t.Fatal("clipboardMsg should not produce cmd")
+	}
+	if m.note != "unchanged" {
+		t.Fatalf("empty label should not change note, got %q", m.note)
 	}
 }
 
 func TestClipboardCommandReturnsClipboardMsg(t *testing.T) {
-	cmd := defaultClipboardWriter("test text")
+	cmd := defaultClipboardWriter("test text", "selection")
 	if cmd == nil {
 		t.Fatal("defaultClipboardWriter should return a command")
 	}
@@ -1123,6 +1133,99 @@ func TestClipboardCommandReturnsClipboardMsg(t *testing.T) {
 	_, ok := msg.(clipboardMsg)
 	if !ok {
 		t.Fatalf("expected clipboardMsg, got %T", msg)
+	}
+}
+
+func TestMouseAutoCopyCapturesSelectedText(t *testing.T) {
+	orig := writeClipboard
+	defer func() { writeClipboard = orig }()
+	var captured string
+	writeClipboard = func(text, label string) tea.Cmd {
+		captured = text
+		return nil
+	}
+
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(5)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Click to start selection, then drag, then release.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseMotion(50, transcriptY+5, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+5, 0)
+	if captured == "" {
+		t.Fatal("auto-copy should have captured non-empty selected text")
+	}
+	if !strings.Contains(captured, "line-") {
+		t.Fatalf("captured text should contain chat content, got %q", captured)
+	}
+}
+
+func TestMouseAutoCopyOnNextClickForX10Terminals(t *testing.T) {
+	orig := writeClipboard
+	defer func() { writeClipboard = orig }()
+	var captured string
+	writeClipboard = func(text, label string) tea.Cmd {
+		captured = text
+		return nil
+	}
+
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(5)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Click on transcript to start a selection (no release event).
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseMotion(50, transcriptY+5, tea.MouseLeft)
+	// Next click (the user clicks elsewhere) should finalize and copy.
+	m.mouseClick(50, transcriptY+5, tea.MouseLeft)
+	if captured == "" {
+		t.Fatal("X10 next-click finalization should have captured selected text")
+	}
+	if !strings.Contains(captured, "line-") {
+		t.Fatalf("captured text should contain chat content, got %q", captured)
+	}
+}
+
+func TestMouseClickWithoutDragSkipsAutoCopy(t *testing.T) {
+	orig := writeClipboard
+	defer func() { writeClipboard = orig }()
+	var captured string
+	writeClipboard = func(text, label string) tea.Cmd {
+		captured = text
+		return nil
+	}
+
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(5)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Click without drag.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+2, 0)
+	if captured != "" {
+		t.Fatalf("click without drag should not trigger auto-copy, got %q", captured)
+	}
+	if !m.chatInsert {
+		t.Fatal("click without drag should enter insert mode")
 	}
 }
 
