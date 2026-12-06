@@ -311,8 +311,8 @@ func (m *Model) copyLatestReply() tea.Cmd {
 		m.note = "nothing to copy"
 		return nil
 	}
-	m.note = "copying reply…"
-	return copyText(body, "reply")
+	m.note = "reply copied"
+	return writeClipboard(body)
 }
 
 func (m *Model) kickSpawns() {

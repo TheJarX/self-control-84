@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1091,19 +1092,37 @@ func TestMouseReleaseFinalizesSelection(t *testing.T) {
 
 func TestClipboardMsgUpdatesNote(t *testing.T) {
 	m := New(Config{SessionID: "sess"})
-	_, cmd := m.Update(clipboardMsg{label: "selection"})
+	m.note = ""
+	// Error sets note to error message.
+	_, cmd := m.Update(clipboardMsg{err: io.EOF})
 	if cmd != nil {
 		t.Fatal("clipboardMsg should not produce a cmd")
 	}
-	if m.note != "selection copied" {
-		t.Fatalf("expected note 'selection copied', got %q", m.note)
+	if !strings.Contains(m.note, "EOF") {
+		t.Fatalf("expected error note, got %q", m.note)
 	}
-	_, cmd = m.Update(clipboardMsg{label: "reply", err: nil})
+	m.note = ""
+	_, cmd = m.Update(clipboardMsg{})
 	if cmd != nil {
 		t.Fatal("clipboardMsg with nil err should not produce cmd")
 	}
-	if m.note != "reply copied" {
-		t.Fatalf("expected note 'reply copied', got %q", m.note)
+	if m.note != "" {
+		t.Fatalf("successful clipboardMsg should not change note, got %q", m.note)
+	}
+}
+
+func TestClipboardCommandReturnsClipboardMsg(t *testing.T) {
+	cmd := defaultClipboardWriter("test text")
+	if cmd == nil {
+		t.Fatal("defaultClipboardWriter should return a command")
+	}
+	msg := cmd()
+	if msg == nil {
+		t.Fatal("clipboard command should return a message")
+	}
+	_, ok := msg.(clipboardMsg)
+	if !ok {
+		t.Fatalf("expected clipboardMsg, got %T", msg)
 	}
 }
 

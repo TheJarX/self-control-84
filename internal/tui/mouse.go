@@ -1,19 +1,12 @@
 package tui
 
 import (
-	"os/exec"
-	"runtime"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
-
-type clipboardMsg struct {
-	label string
-	err   error
-}
 
 type mouseAction int
 
@@ -305,26 +298,8 @@ func (m *Model) copySelection() tea.Cmd {
 		m.note = "nothing to copy"
 		return nil
 	}
-	m.note = "copying selection…"
-	return copyText(text, "selection")
-}
-
-func copyText(text, label string) tea.Cmd {
-	if runtime.GOOS == "darwin" {
-		return func() tea.Msg {
-			cmd := exec.Command("pbcopy")
-			cmd.Stdin = strings.NewReader(text)
-			if err := cmd.Run(); err != nil {
-				return clipboardMsg{label: label, err: err}
-			}
-			return clipboardMsg{label: label}
-		}
-	}
-	return func() tea.Msg {
-		// Fire-and-forget OSC52; terminals do not acknowledge a clipboard write.
-		_ = tea.SetClipboard(text)()
-		return clipboardMsg{label: label}
-	}
+	m.note = "selection copied"
+	return writeClipboard(text)
 }
 
 func (m *Model) highlightSelection(view string) string {

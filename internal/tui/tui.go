@@ -306,8 +306,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clipboardMsg:
 		if msg.err != nil {
 			m.note = msg.err.Error()
-		} else {
-			m.note = msg.label + " copied"
 		}
 		return m, nil
 	case procMsg:
