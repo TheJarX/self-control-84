@@ -1,6 +1,6 @@
 # Dashboard
 
-`ctrl84` is one full-screen terminal UI. The mouse can select a row on the home screen, and the mouse wheel scrolls the chat. Everything else is keyboard.
+`ctrl84` is one full-screen terminal UI. The mouse can select rows, focus panes, scroll content, and select text for copying. Left-click on the chat to focus it; left-click on the work list to focus the work pane. The mouse wheel scrolls whichever pane is under the cursor. `Ctrl+C` always quits; `Esc` closes overlays and view modes.
 
 Press `?` to toggle the key list. `Ctrl+C` always quits, including while an overlay is open; `Esc` closes overlays and view modes.
 
@@ -70,6 +70,8 @@ Your lines stay plain text. Orchestrator replies are rendered when drawn: headin
 The chat has two modes. Insert is the default when you focus it: every letter types, including `z`, `j`, `k`, and `q`. Enter sends. `esc` leaves insert and enters view mode. In view mode, `j` and `k` scroll, `z` maximizes the chat, and `i` or `a` returns to insert without typing that letter. `q` in view mode is the back key. In chat view mode `Y` or `Ctrl+Shift+C` copies the latest orchestrator reply as raw Markdown using the terminal's OSC52 clipboard support; not all terminals support OSC52, and `Ctrl+Shift+C` is the most reliable binding.
 
 New messages pin the transcript to the bottom. Up, Down, Page Up, and Page Down scroll in both modes. The work list does not move while the chat is focused.
+
+**Mouse selection:** Click and drag across the chat transcript to select visible text. The selected range is highlighted in reverse video. Press `Y` or `Ctrl+Shift+C` to copy the selection to your terminal's clipboard (OSC52). `Esc` cancels the selection. When no selection is active, `Y`/`Ctrl+Shift+C` copies the latest orchestrator reply as raw Markdown. For native terminal text selection, hold `Shift` while dragging.
 
 Bracketed paste works in the chat input, task and effort names, Settings fields, and the command palette query. Chat and task/effort inputs insert at the cursor; Settings and palette values append to the active single-line value, with newlines and tabs converted to spaces.
 
