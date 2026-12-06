@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,7 +89,7 @@ func TestDashboardPinsSelectionAndPlanSplitsAgents(t *testing.T) {
 	if strings.Contains(body, "Fix auth") {
 		t.Fatalf("agent title leaked onto the home screen:\n%s", body)
 	}
-	m.click(0, m.hits.projectRow0+1)
+	m.mouseClick(0, m.hits.projectRow0+1, tea.MouseLeft)
 	if m.dashSel != 1 || m.selectedProject() != "/work/demo" {
 		t.Fatalf("sel %d project %s hits %+v", m.dashSel, m.selectedProject(), m.hits)
 	}
@@ -928,6 +930,460 @@ func TestModifiedKeysAndPaletteModes(t *testing.T) {
 	m.palette.active = true
 	if cmd := m.onKey(ctrlC); cmd == nil {
 		t.Fatal("ctrl+c did not quit behind the palette")
+	}
+}
+
+func reviewChats(n int) []store.Chat {
+	var out []store.Chat
+	for i := 0; i < n; i++ {
+		role := "orchestrator"
+		if i%2 == 0 {
+			role = "user"
+		}
+		out = append(out, store.Chat{ID: int64(i + 1), Role: role, Body: fmt.Sprintf("line-%02d **bold**", i)})
+	}
+	return out
+}
+
+func TestMouseRegionsSplit(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.View()
+	if len(m.mouseRegions) != 2 {
+		t.Fatalf("expected 2 regions (plan, chat) in split, got %d", len(m.mouseRegions))
+	}
+	if m.mouseRegions[0].kind != mouseScrollPlan {
+		t.Fatal("first region should be the work/plan pane")
+	}
+	if m.mouseRegions[1].kind != mouseScrollChat {
+		t.Fatal("second region should be the chat pane")
+	}
+}
+
+func TestMouseRegionsStacked(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 60, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.View()
+	if len(m.mouseRegions) != 2 {
+		t.Fatalf("expected 2 regions in stacked, got %d", len(m.mouseRegions))
+	}
+	// Chat region should start after the separator row (topH + 1).
+	chatReg := m.mouseRegions[1]
+	if chatReg.y < 10 {
+		t.Fatalf("chat region y=%d is too low; should start after separator", chatReg.y)
+	}
+	if chatReg.kind != mouseScrollChat {
+		t.Fatal("second region should be chat")
+	}
+}
+
+func TestMouseClickTranscriptStartsSelection(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(10)
+	m.View()
+	// Click at a point inside the chat transcript.
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	if !m.selState.pressed {
+		t.Fatal("click on transcript should set pressed=true")
+	}
+	if m.selState.active {
+		t.Fatal("click alone should not activate selection (needs drag)")
+	}
+	if m.chatInsert {
+		t.Fatal("click on transcript should keep chatInsert=false")
+	}
+}
+
+func TestMouseClickChatOutsideTranscriptFocusesAndInserts(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(4)
+	m.View()
+	// Click on the separator area (below transcript).
+	transcriptY, transcriptH, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	separatorY := transcriptY + transcriptH + 1
+	m.mouseClick(50, separatorY, tea.MouseLeft)
+	if !m.chatInsert {
+		t.Fatal("click outside transcript should enter insert mode")
+	}
+	if m.selState.pressed {
+		t.Fatal("click outside transcript should not set pressed")
+	}
+}
+
+func TestMouseDragSelection(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(20)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Press at line, drag down a bit.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	vStart := m.selState.vStart
+	m.mouseMotion(50, transcriptY+5, tea.MouseLeft)
+	if !m.selState.dragging {
+		t.Fatal("motion should set dragging=true")
+	}
+	if !m.selState.active {
+		t.Fatal("motion activate selection")
+	}
+	if m.selState.vEnd <= vStart {
+		t.Fatalf("vEnd %d should be > vStart %d after drag down", m.selState.vEnd, vStart)
+	}
+}
+
+func TestMouseReleaseFinalizesSelection(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(20)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseMotion(50, transcriptY+6, tea.MouseLeft)
+	cmd := m.mouseRelease(50, transcriptY+6, 0) // release button may be 0
+	if cmd == nil {
+		t.Fatal("release after drag should return a command (auto-copy)")
+	}
+	if !m.selState.active {
+		t.Fatal("after drag + release, selection should stay active")
+	}
+	if m.chatInsert {
+		t.Fatal("after drag, should not be in insert mode")
+	}
+	// Click without drag returns input.Focus() and enters insert mode.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+2, 0)
+	if !m.chatInsert {
+		t.Fatal("click without drag should enter insert mode")
+	}
+	if m.selState.active {
+		t.Fatal("click without drag should clear selection")
+	}
+	if m.selState.pressed {
+		t.Fatal("click without drag should clear pressed state")
+	}
+}
+
+func TestClipboardMsgUpdatesNote(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.note = ""
+	// Error sets note to error message.
+	_, cmd := m.Update(clipboardMsg{label: "selection", err: io.EOF})
+	if cmd != nil {
+		t.Fatal("clipboardMsg should not produce a cmd")
+	}
+	if !strings.Contains(m.note, "EOF") {
+		t.Fatalf("expected error note, got %q", m.note)
+	}
+	// Success with label sets note.
+	m.note = ""
+	_, cmd = m.Update(clipboardMsg{label: "selection"})
+	if cmd != nil {
+		t.Fatal("clipboardMsg should not produce cmd")
+	}
+	if m.note != "selection copied" {
+		t.Fatalf("expected 'selection copied', got %q", m.note)
+	}
+	// Empty label should not change note.
+	m.note = "unchanged"
+	_, cmd = m.Update(clipboardMsg{label: ""})
+	if cmd != nil {
+		t.Fatal("clipboardMsg should not produce cmd")
+	}
+	if m.note != "unchanged" {
+		t.Fatalf("empty label should not change note, got %q", m.note)
+	}
+}
+
+func TestClipboardCommandReturnsClipboardMsg(t *testing.T) {
+	cmd := defaultClipboardWriter("test text", "selection")
+	if cmd == nil {
+		t.Fatal("defaultClipboardWriter should return a command")
+	}
+	msg := cmd()
+	if msg == nil {
+		t.Fatal("clipboard command should return a message")
+	}
+	_, ok := msg.(clipboardMsg)
+	if !ok {
+		t.Fatalf("expected clipboardMsg, got %T", msg)
+	}
+}
+
+func TestMouseAutoCopyCapturesSelectedText(t *testing.T) {
+	orig := writeClipboard
+	defer func() { writeClipboard = orig }()
+	var captured string
+	writeClipboard = func(text, label string) tea.Cmd {
+		captured = text
+		return nil
+	}
+
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(5)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Click to start selection, then drag, then release.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseMotion(50, transcriptY+5, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+5, 0)
+	if captured == "" {
+		t.Fatal("auto-copy should have captured non-empty selected text")
+	}
+	if !strings.Contains(captured, "line-") {
+		t.Fatalf("captured text should contain chat content, got %q", captured)
+	}
+}
+
+func TestMouseAutoCopyOnNextClickForX10Terminals(t *testing.T) {
+	orig := writeClipboard
+	defer func() { writeClipboard = orig }()
+	var captured string
+	writeClipboard = func(text, label string) tea.Cmd {
+		captured = text
+		return nil
+	}
+
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(5)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Click on transcript to start a selection (no release event).
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseMotion(50, transcriptY+5, tea.MouseLeft)
+	// Next click (the user clicks elsewhere) should finalize and copy.
+	m.mouseClick(50, transcriptY+5, tea.MouseLeft)
+	if captured == "" {
+		t.Fatal("X10 next-click finalization should have captured selected text")
+	}
+	if !strings.Contains(captured, "line-") {
+		t.Fatalf("captured text should contain chat content, got %q", captured)
+	}
+}
+
+func TestMouseClickWithoutDragSkipsAutoCopy(t *testing.T) {
+	orig := writeClipboard
+	defer func() { writeClipboard = orig }()
+	var captured string
+	writeClipboard = func(text, label string) tea.Cmd {
+		captured = text
+		return nil
+	}
+
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(5)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Click without drag.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+2, 0)
+	if captured != "" {
+		t.Fatalf("click without drag should not trigger auto-copy, got %q", captured)
+	}
+	if !m.chatInsert {
+		t.Fatal("click without drag should enter insert mode")
+	}
+}
+
+func TestMouseClickWithoutDragClearsAndEntersInsert(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(10)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+2, 0)
+	if m.selState.active {
+		t.Fatal("click without drag should not leave selection active")
+	}
+	if !m.chatInsert {
+		t.Fatal("click without drag should enter insert mode")
+	}
+}
+
+func TestMouseWorkPaneClickClearsSelection(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(10)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Create a selection first.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseMotion(50, transcriptY+5, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+5, 0)
+	if !m.selState.active {
+		t.Fatal("should have active selection")
+	}
+	// Click on the work pane.
+	m.mouseClick(4, 2, tea.MouseLeft)
+	if m.selState.active {
+		t.Fatal("work pane click should clear selection")
+	}
+	if m.focus != focusWork {
+		t.Fatal("work pane click should set focus to work")
+	}
+}
+
+func TestMouseYSelectionCopy(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(10)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	// Create a selection.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseMotion(50, transcriptY+4, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+4, 0)
+	if !m.selState.active {
+		t.Fatal("should have active selection")
+	}
+	// Y in chat view mode copies selection.
+	m.focus = focusChat
+	cmd := m.onKey(tea.KeyPressMsg{Text: "Y"})
+	if cmd == nil {
+		t.Fatal("Y should return a command with selection active")
+	}
+	// Without selection, Y copies latest reply.
+	m.clearSelection()
+	cmd = m.onKey(tea.KeyPressMsg{Text: "Y"})
+	if cmd == nil {
+		t.Fatal("Y without selection should return command for latest reply")
+	}
+}
+
+func TestMouseEscClearsSelection(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	m.width, m.height = 100, 24
+	m.screen = scrPlan
+	m.openRoot = "/tmp"
+	m.chats = reviewChats(10)
+	m.View()
+	transcriptY, _, ok := m.chatTranscriptArea()
+	if !ok {
+		t.Fatal("no chat transcript area")
+	}
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseMotion(50, transcriptY+5, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+5, 0)
+	if !m.selState.active {
+		t.Fatal("should have active selection")
+	}
+	m.focus = focusChat
+	m.onKey(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.selState.active {
+		t.Fatal("Esc should clear selection")
+	}
+}
+
+func TestMouseHighlightSelection(t *testing.T) {
+	// Test that given content lines, a selection range, and a yOffset,
+	// only the matching visible lines get highlighted.
+	m := New(Config{SessionID: "sess"})
+	m.chatLines = make([]string, 10) // dummy: selection uses these for bounds
+	m.chatLines[0] = "unselected"
+	m.chatLines[1] = "selected-a"
+	m.chatLines[2] = "selected-b"
+	m.chatLines[3] = "unselected"
+	m.selState.active = true
+	m.selState.vStart = 1
+	m.selState.vEnd = 2
+	// Viewport with yOffset=0 so visible lines correspond to content lines.
+	visible := "line0\nline1\nline2"
+	// YOffset 0: visible lines map to content 0..2.
+	// Selection lines 1..2 should be highlighted.
+	styled := m.highlightSelection(visible)
+	parts := strings.Split(styled, "\n")
+	if !strings.Contains(parts[1], "\x1b[7m") && !strings.Contains(parts[1], "\x1b[27m") {
+		t.Fatalf("line1 should be reverse-highlighted but isn't: %q", parts[1])
+	}
+	if strings.Contains(parts[0], "\x1b[7m") {
+		t.Fatalf("line0 should not be reverse-highlighted: %q", parts[0])
+	}
+	m.clearSelection()
+}
+
+func TestSelectedTextClamp(t *testing.T) {
+	lines := []string{"a", "b", "c"}
+	if got := selectedText(lines, 0, 1); got != "a\nb" {
+		t.Fatalf("forward select: %q", got)
+	}
+	if got := selectedText(lines, 2, 0); got != "a\nb\nc" {
+		t.Fatalf("reverse select: %q", got)
+	}
+	if got := selectedText(nil, 0, 0); got != "" {
+		t.Fatalf("empty lines: %q", got)
+	}
+	if got := selectedText(lines, -1, 10); got != "a\nb\nc" {
+		t.Fatalf("clamped out-of-bounds: %q", got)
+	}
+	if got := selectedText(lines, 0, 0); got != "a" {
+		t.Fatalf("single line: %q", got)
+	}
+}
+
+func TestSelectedTextTrimTrailing(t *testing.T) {
+	lines := []string{"hello  ", "world\t", "  "}
+	if got := selectedText(lines, 0, 1); got != "hello\nworld" {
+		t.Fatalf("trimmed: %q", got)
 	}
 }
 

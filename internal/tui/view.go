@@ -54,6 +54,7 @@ ctrl+c         quit
 func (m *Model) View() tea.View {
 	body, hits := m.render()
 	m.hits = hits
+	m.buildRegions()
 	v := tea.NewView(body)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -496,6 +497,9 @@ func (m *Model) renderChat(width, height int) string {
 	m.chatVP.SetHeight(vpH)
 	content := m.transcript(width)
 	if content != m.chatRendered {
+		if m.selState.active {
+			m.clearSelection()
+		}
 		m.chatRendered = content
 		m.chatVP.SetContent(content)
 		if m.chatFollow {
@@ -504,8 +508,12 @@ func (m *Model) renderChat(width, height int) string {
 	}
 	var b strings.Builder
 	b.WriteString(head + "\n")
-	b.WriteString(m.chatVP.View())
-	if !strings.HasSuffix(m.chatVP.View(), "\n") {
+	chatView := m.chatVP.View()
+	if m.selState.active && len(m.chatLines) > 0 {
+		chatView = m.highlightSelection(chatView)
+	}
+	b.WriteString(chatView)
+	if !strings.HasSuffix(chatView, "\n") {
 		b.WriteByte('\n')
 	}
 	if width >= 20 {

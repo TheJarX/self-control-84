@@ -163,6 +163,10 @@ type Model struct {
 
 	lastScreen screen
 	lastFocus  focusPane
+
+	mouseRegions []hitRegion
+	selState     selState
+	chatLines    []string
 }
 
 type settingsForm struct {
@@ -283,18 +287,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.MouseClickMsg:
-		if msg.Button == tea.MouseLeft {
-			m.click(msg.X, msg.Y)
-		}
+		return m, m.mouseClick(msg.X, msg.Y, msg.Button)
+	case tea.MouseMotionMsg:
+		m.mouseMotion(msg.X, msg.Y, msg.Button)
 		return m, nil
+	case tea.MouseReleaseMsg:
+		return m, m.mouseRelease(msg.X, msg.Y, msg.Button)
 	case tea.MouseWheelMsg:
-		if m.screen == scrPlan && m.focus == focusChat && !m.mentionOpen {
-			if msg.Button == tea.MouseWheelUp {
-				m.scrollChat(-3)
-			} else if msg.Button == tea.MouseWheelDown {
-				m.scrollChat(3)
-			}
-		}
+		m.mouseWheel(msg.X, msg.Y, msg.Button)
 		return m, nil
 	case tea.KeyPressMsg:
 		return m, m.onKey(msg)
@@ -302,6 +302,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.PasteMsg:
 		return m, m.handlePaste(msg)
+	case clipboardMsg:
+		if msg.err != nil {
+			m.note = msg.err.Error()
+		} else if msg.label != "" {
+			m.note = msg.label + " copied"
+		}
+		return m, nil
 	case procMsg:
 		if msg.failed {
 			delete(m.orchID, msg.root)
@@ -780,6 +787,7 @@ func (m *Model) planProposal() (store.Proposal, bool) {
 }
 
 func (m *Model) toggleFocus() tea.Cmd {
+	m.clearSelection()
 	if m.focus == focusChat {
 		m.focus = focusWork
 		m.chatInsert = false
@@ -878,16 +886,6 @@ func (m *Model) move(d int) {
 	case scrAttn:
 		m.attnIdx = clamp(m.attnIdx+d, len(m.pending))
 	}
-}
-
-func (m *Model) click(x, y int) {
-	if m.screen != scrDash || m.help {
-		return
-	}
-	if m.hits.nProjects > 0 && y >= m.hits.projectRow0 && y < m.hits.projectRow0+m.hits.nProjects {
-		m.dashSel = y - m.hits.projectRow0
-	}
-	_ = x
 }
 
 func (m *Model) resolve(status string) {
@@ -1620,6 +1618,7 @@ func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 }
 
 func (m *Model) back() tea.Cmd {
+	m.clearSelection()
 	if m.screen == scrSuggest {
 		m.screen = scrPlan
 		return nil
