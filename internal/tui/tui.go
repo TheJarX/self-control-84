@@ -163,6 +163,8 @@ type Model struct {
 
 	lastScreen screen
 	lastFocus  focusPane
+
+	selectedChatID int64
 }
 
 type settingsForm struct {
@@ -288,13 +290,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.MouseWheelMsg:
-		if m.screen == scrPlan && m.focus == focusChat && !m.mentionOpen {
-			if msg.Button == tea.MouseWheelUp {
-				m.scrollChat(-3)
-			} else if msg.Button == tea.MouseWheelDown {
-				m.scrollChat(3)
-			}
-		}
+		m.mouseWheel(msg.X, msg.Button)
 		return m, nil
 	case tea.KeyPressMsg:
 		return m, m.onKey(msg)
@@ -888,13 +884,87 @@ func (m *Model) move(d int) {
 }
 
 func (m *Model) click(x, y int) {
-	if m.screen != scrDash || m.help {
+	if m.help {
 		return
 	}
-	if m.hits.nProjects > 0 && y >= m.hits.projectRow0 && y < m.hits.projectRow0+m.hits.nProjects {
-		m.dashSel = y - m.hits.projectRow0
+	if m.screen == scrDash {
+		if m.hits.nProjects > 0 && y >= m.hits.projectRow0 && y < m.hits.projectRow0+m.hits.nProjects {
+			m.dashSel = y - m.hits.projectRow0
+		}
+		return
 	}
-	_ = x
+	if m.screen == scrPlan {
+		// Determine which pane was clicked based on layout.
+		mid := m.width * 2 / 5
+		if m.width < 80 {
+			// Stacked layout: y determines pane.
+			if y < m.height/2 {
+				m.focus = focusWork
+				m.chatInsert = false
+				m.input.Blur()
+			} else {
+				m.focus = focusChat
+				m.chatInsert = true
+				_ = m.input.Focus()
+			}
+		} else {
+			if x < mid {
+				m.focus = focusWork
+				m.chatInsert = false
+				m.input.Blur()
+			} else {
+				m.focus = focusChat
+				m.chatInsert = true
+				_ = m.input.Focus()
+			}
+		}
+	}
+}
+
+func (m *Model) mouseWheel(x int, button tea.MouseButton) {
+	if m.screen == scrOutcome {
+		if button == tea.MouseWheelUp {
+			m.outcomeVP.ScrollUp(3)
+		} else {
+			m.outcomeVP.ScrollDown(3)
+		}
+		return
+	}
+	if m.screen == scrAgent {
+		if button == tea.MouseWheelUp {
+			m.agentVP.ScrollUp(3)
+		} else {
+			m.agentVP.ScrollDown(3)
+		}
+		return
+	}
+	if m.screen == scrExpand {
+		return // no scrolling in expand
+	}
+	if m.screen == scrPlan {
+		mid := m.width * 2 / 5
+		if m.width < 80 {
+			if m.chatMax {
+				m.scrollChat(0)
+				return
+			}
+			// Stacked: wheel always scrolls chat for now.
+			if button == tea.MouseWheelUp {
+				m.scrollChat(-3)
+			} else {
+				m.scrollChat(3)
+			}
+			return
+		}
+		if x >= mid {
+			if button == tea.MouseWheelUp {
+				m.scrollChat(-3)
+			} else {
+				m.scrollChat(3)
+			}
+		}
+		// Work pane wheel has no viewport, so no scrolling needed.
+	}
 }
 
 func (m *Model) resolve(status string) {
@@ -1892,6 +1962,9 @@ func keyOf(k tea.KeyPressMsg) string {
 		}
 		if k.Code == 'p' || k.Text == "\x10" {
 			return "ctrl+p"
+		}
+		if k.Mod&tea.ModShift != 0 && (k.Code == 'c' || k.Text == "C") {
+			return "ctrl+shift+c"
 		}
 	}
 	switch k.Code {

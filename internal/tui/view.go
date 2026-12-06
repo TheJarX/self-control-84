@@ -48,6 +48,7 @@ P              permission suggestions
 q              back, or quit from the dashboard
 ?              toggle this help
 ctrl+c         quit
+`
 
 func (m *Model) View() tea.View {
 	body, hits := m.render()

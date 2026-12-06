@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/atotto/clipboard"
 	"github.com/thejarx/self-control-84/internal/agent"
 	"github.com/thejarx/self-control-84/internal/project"
 	"github.com/thejarx/self-control-84/internal/store"
@@ -127,6 +128,8 @@ func (m *Model) viewKey(k string) tea.Cmd {
 		}
 		m.focus = focusWork
 		return nil
+	case "y", "Y", "ctrl+shift+c":
+		return m.copySelectedMessage()
 	case "d":
 		if len(m.proposals) > 0 {
 			if err := m.db.ResolveProposal(m.proposals[0].ID, "denied"); err != nil {
@@ -293,6 +296,43 @@ func (m *Model) launch(root string, tf task.File) (string, bool) {
 		m.procs[tf.Agent] = cmd.Process
 	}
 	return "started " + tf.Agent, true
+}
+
+func (m *Model) copySelectedMessage() tea.Cmd {
+	if m.selectedChatID == 0 && len(m.chats) == 0 {
+		m.note = "nothing to copy"
+		return nil
+	}
+	// Find the selected message or use the latest orchestrator reply.
+	var body string
+	if m.selectedChatID != 0 {
+		for _, c := range m.chats {
+			if c.ID == m.selectedChatID && (c.Role == "user" || c.Role == "orchestrator") {
+				body = c.Body
+				break
+			}
+		}
+	}
+	if body == "" {
+		// Fall back to the latest orchestrator reply.
+		for i := len(m.chats) - 1; i >= 0; i-- {
+			if m.chats[i].Role == "orchestrator" {
+				body = m.chats[i].Body
+				break
+			}
+		}
+	}
+	if body == "" {
+		m.note = "nothing to copy"
+		return nil
+	}
+	if err := clipboard.WriteAll(body); err != nil {
+		// Fallback: show the text in the note line.
+		m.note = "clipboard unavailable"
+		return nil
+	}
+	m.note = "message copied"
+	return nil
 }
 
 func (m *Model) kickSpawns() {
