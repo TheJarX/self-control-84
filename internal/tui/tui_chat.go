@@ -112,8 +112,15 @@ func (m *Model) viewKey(k string) tea.Cmd {
 		m.chatInsert = true
 		return m.input.Focus()
 	case "Y", "ctrl+shift+c":
+		if m.selState.active {
+			return m.copySelection()
+		}
 		return m.copyLatestReply()
 	case "esc":
+		if m.selState.active {
+			m.clearSelection()
+			return nil
+		}
 		if m.chatMax || m.workMax {
 			m.chatMax = false
 			m.workMax = false

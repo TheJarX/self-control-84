@@ -265,7 +265,6 @@ func New(cfg Config) *Model {
 		dashSel:       1,
 		width:         80,
 		height:        24,
-		selState:      selState{},
 	}
 }
 
@@ -783,6 +782,7 @@ func (m *Model) planProposal() (store.Proposal, bool) {
 }
 
 func (m *Model) toggleFocus() tea.Cmd {
+	m.clearSelection()
 	if m.focus == focusChat {
 		m.focus = focusWork
 		m.chatInsert = false
@@ -881,16 +881,6 @@ func (m *Model) move(d int) {
 	case scrAttn:
 		m.attnIdx = clamp(m.attnIdx+d, len(m.pending))
 	}
-}
-
-func (m *Model) click(x, y int) {
-	if m.screen != scrDash || m.help {
-		return
-	}
-	if m.hits.nProjects > 0 && y >= m.hits.projectRow0 && y < m.hits.projectRow0+m.hits.nProjects {
-		m.dashSel = y - m.hits.projectRow0
-	}
-	_ = x
 }
 
 func (m *Model) resolve(status string) {
@@ -1623,6 +1613,7 @@ func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 }
 
 func (m *Model) back() tea.Cmd {
+	m.clearSelection()
 	if m.screen == scrSuggest {
 		m.screen = scrPlan
 		return nil
