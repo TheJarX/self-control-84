@@ -40,7 +40,7 @@ The left side is the effort status, whether or not a proposal is waiting. A stat
 - **Attention**, pending approvals for this project.
 - **Plan**, the first lines of the current plan, or of the proposal when one is waiting.
 
-`j` and `k` move inside the current section. `J` and `K` move to the next or previous section: Goals, Active, Done, Attention, Plan. From Plan, `J` opens the plan beside the chat. `K` from that view returns to Attention. `tab` moves to the chat and back to the same section. Enter on an agent opens its log. `n` spawns a task. `c` focuses the chat. `P` opens permission suggestions when the effort is built and suggestions exist.
+`j` and `k` move inside the current section. `J` and `K` move to the next or previous section: Goals, Active, Done, Attention, Plan. From Plan, `J` opens the plan beside the chat. `K` from that view returns to Attention. `tab` moves to the chat and back to the same section. Enter on an agent opens its log. `n` spawns a task. `c` focuses the chat. `P` opens permission suggestions when the effort is built and suggestions exist. `a`/`i` enter insert mode in the chat; `Enter` in chat view accepts a pending proposal.
 
 With Plan selected, `z` hides the status list and shows the rendered plan beside the chat. `j` and `k` scroll it. `z` or `esc` returns to the status list. `a` writes a proposal and starts the build. `d` keeps the current file. The chat can still be maximized on its own from view mode. `q` from that full chat returns to the split.
 
@@ -65,7 +65,7 @@ The chat pane is the transcript, a status line, and the input. Press Enter to se
 
 Your lines stay plain text. Orchestrator replies are rendered when drawn: headings, lists, and fenced code blocks. The renderer is a small in-tree one. The database keeps the Markdown the model returned. While a reply is streaming, the draft is shown with a cursor.
 
-The chat has two modes. Insert is the default when you focus it: every letter types, including `z`, `j`, `k`, and `q`. Enter sends. `esc` leaves insert and enters view mode. In view mode, `j` and `k` scroll, `z` maximizes the chat, and `i` or `a` returns to insert without typing that letter. `a` on the plan row still accepts a proposal. `q` in view mode is the back key.
+The chat has two modes. Insert is the default when you focus it: every letter types, including `z`, `j`, `k`, and `q`. Enter sends. `esc` leaves insert and enters view mode. In view mode, `j` and `k` scroll, `z` maximizes the chat, and `i` or `a` returns to insert without typing that letter. `Enter` in view mode accepts a pending proposal (when no question is active). `q` in view mode is the back key.
 
 New messages pin the transcript to the bottom. Up, Down, Page Up, and Page Down scroll in both modes. The work list does not move while the chat is focused.
 

@@ -22,9 +22,10 @@ const helpText = `ctrl84 keys
 
 j/k or arrows  move inside the current section
 J/K            next or previous section
-enter          open the project or agent
+enter          open item, accept proposal, or answer question
 i              register a project by path
 s              settings
+ctrl+p         command palette (view: j/k, i insert; insert: type)
 tab            move between the work list and the chat
 n              spawn a task inside the open project
 c              focus the orchestrator chat in insert mode
@@ -32,7 +33,7 @@ esc            leave insert mode, or leave a maximized pane
 i              insert mode in the chat, or register a project on the home screen
 z              maximize the focused pane from view mode
 t              attention queue
-a              approve once, or accept a plan
+a              approve once (work view), or enter insert mode (chat)
 A              approve a command for this session
 b              approve similar requests in this project once
 B              approve those requests and remember them for this session
@@ -42,10 +43,11 @@ y              confirm a destructive command
 R              retry a blocked goal
 S              skip a goal
 C              cancel the current build
+o              view completion results
+P              permission suggestions
 q              back, or quit from the dashboard
 ?              toggle this help
 ctrl+c         quit
-`
 
 func (m *Model) View() tea.View {
 	body, hits := m.render()
