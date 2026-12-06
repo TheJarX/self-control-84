@@ -71,7 +71,7 @@ The chat has two modes. Insert is the default when you focus it: every letter ty
 
 New messages pin the transcript to the bottom. Up, Down, Page Up, and Page Down scroll in both modes. The work list does not move while the chat is focused.
 
-**Mouse selection:** Click and drag across the chat transcript to select visible text. The selected range is highlighted in reverse video. Press `Y` or `Ctrl+Shift+C` to copy the selection to your terminal's clipboard (OSC52). `Esc` cancels the selection. When no selection is active, `Y`/`Ctrl+Shift+C` copies the latest orchestrator reply as raw Markdown. For native terminal text selection, hold `Shift` while dragging.
+**Mouse selection:** Click and drag across the chat transcript to select visible text (whole-line granularity). The selected range is highlighted in reverse video and copied automatically on release. Press `Y` or `Ctrl+Shift+C` to re-copy the selection. `Esc` cancels the selection. When no selection is active, `Y`/`Ctrl+Shift+C` copies the latest orchestrator reply as raw Markdown. Copying uses `pbcopy` on macOS and OSC52 on other platforms; not all platforms support OSC52.
 
 Bracketed paste works in the chat input, task and effort names, Settings fields, and the command palette query. Chat and task/effort inputs insert at the cursor; Settings and palette values append to the active single-line value, with newlines and tabs converted to spaces.
 

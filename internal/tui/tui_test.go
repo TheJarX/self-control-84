@@ -1065,12 +1065,45 @@ func TestMouseReleaseFinalizesSelection(t *testing.T) {
 	}
 	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
 	m.mouseMotion(50, transcriptY+6, tea.MouseLeft)
-	m.mouseRelease(50, transcriptY+6, 0) // release button may be 0
+	cmd := m.mouseRelease(50, transcriptY+6, 0) // release button may be 0
+	if cmd == nil {
+		t.Fatal("release after drag should return a command (auto-copy)")
+	}
 	if !m.selState.active {
 		t.Fatal("after drag + release, selection should stay active")
 	}
 	if m.chatInsert {
 		t.Fatal("after drag, should not be in insert mode")
+	}
+	// Click without drag returns input.Focus() and enters insert mode.
+	m.mouseClick(50, transcriptY+2, tea.MouseLeft)
+	m.mouseRelease(50, transcriptY+2, 0)
+	if !m.chatInsert {
+		t.Fatal("click without drag should enter insert mode")
+	}
+	if m.selState.active {
+		t.Fatal("click without drag should clear selection")
+	}
+	if m.selState.pressed {
+		t.Fatal("click without drag should clear pressed state")
+	}
+}
+
+func TestClipboardMsgUpdatesNote(t *testing.T) {
+	m := New(Config{SessionID: "sess"})
+	_, cmd := m.Update(clipboardMsg{label: "selection"})
+	if cmd != nil {
+		t.Fatal("clipboardMsg should not produce a cmd")
+	}
+	if m.note != "selection copied" {
+		t.Fatalf("expected note 'selection copied', got %q", m.note)
+	}
+	_, cmd = m.Update(clipboardMsg{label: "reply", err: nil})
+	if cmd != nil {
+		t.Fatal("clipboardMsg with nil err should not produce cmd")
+	}
+	if m.note != "reply copied" {
+		t.Fatalf("expected note 'reply copied', got %q", m.note)
 	}
 }
 

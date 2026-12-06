@@ -311,9 +311,8 @@ func (m *Model) copyLatestReply() tea.Cmd {
 		m.note = "nothing to copy"
 		return nil
 	}
-	// OSC52 is fire-and-forget; terminals do not acknowledge a clipboard write.
-	m.note = "copy sent to terminal"
-	return tea.SetClipboard(body)
+	m.note = "copying reply…"
+	return copyText(body, "reply")
 }
 
 func (m *Model) kickSpawns() {

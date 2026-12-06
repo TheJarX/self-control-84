@@ -293,8 +293,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mouseMotion(msg.X, msg.Y, msg.Button)
 		return m, nil
 	case tea.MouseReleaseMsg:
-		m.mouseRelease(msg.X, msg.Y, msg.Button)
-		return m, nil
+		return m, m.mouseRelease(msg.X, msg.Y, msg.Button)
 	case tea.MouseWheelMsg:
 		m.mouseWheel(msg.X, msg.Y, msg.Button)
 		return m, nil
@@ -304,6 +303,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.PasteMsg:
 		return m, m.handlePaste(msg)
+	case clipboardMsg:
+		if msg.err != nil {
+			m.note = msg.err.Error()
+		} else {
+			m.note = msg.label + " copied"
+		}
+		return m, nil
 	case procMsg:
 		if msg.failed {
 			delete(m.orchID, msg.root)
