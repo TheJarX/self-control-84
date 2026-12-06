@@ -29,13 +29,13 @@ var (
 )
 
 func (m *Model) startSettings() {
-	// Read raw file config so environment secrets are never displayed
-	// or accidentally persisted.
 	raw, _ := project.RawGlobal(m.configDir)
+	m.lastScreen = m.screen
+	m.lastFocus = m.focus
 	m.screen = scrSettings
 	m.sett = settingsForm{
 		dirty:  false,
-		insert: true,
+		insert: false, // Start in view mode, not insert
 		global: raw,
 		draft:  raw.Model,
 	}
@@ -158,15 +158,20 @@ func (m *Model) settInsertKey(k string) tea.Cmd {
 			m.sett.draft.APIKey = handleBackspace(m.sett.draft.APIKey)
 		}
 		return nil
+	case "left", "right", "home", "end":
+		return nil
 	default:
-		m.sett.dirty = true
-		switch m.sett.focus {
-		case settFieldURL:
-			m.sett.draft.BaseURL += k
-		case settFieldModel:
-			m.sett.draft.Name += k
-		case settFieldKey:
-			m.sett.draft.APIKey += k
+		// Only accept printable characters, never key names like "up" or "tab".
+		if len(k) == 1 && k[0] >= 32 && k[0] <= 126 {
+			m.sett.dirty = true
+			switch m.sett.focus {
+			case settFieldURL:
+				m.sett.draft.BaseURL += k
+			case settFieldModel:
+				m.sett.draft.Name += k
+			case settFieldKey:
+				m.sett.draft.APIKey += k
+			}
 		}
 		return nil
 	}
@@ -178,10 +183,8 @@ func (m *Model) settViewKey(k string) tea.Cmd {
 		if m.sett.dirty {
 			m.note = "changes discarded"
 		}
-		m.screen = scrDash
-		if m.openRoot != "" {
-			m.screen = scrRepo
-		}
+		m.screen = m.lastScreen
+		m.focus = m.lastFocus
 		return nil
 	case "i", "a":
 		m.sett.insert = true
