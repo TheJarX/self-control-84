@@ -283,22 +283,44 @@ func (m *Model) planFooter() string {
 	default:
 		help = "j/k row  J/K section  tab chat  z plan  enter agent  n spawn  q back"
 	}
-	return dimStyle.Render(help + "  " + m.progressLabel())
+	return dimStyle.Render(m.statusBarLine(m.width) + "  " + help)
 }
 
-func (m *Model) progressLabel() string {
+func (m *Model) statusBarLine(width int) string {
+	var parts []string
+	phase := m.phaseLabel()
+	activity := m.orchActivity
+	if activity == "" {
+		activity = "idle"
+	}
+	parts = append(parts, phase+" · "+activity)
+
 	total := len(m.goals)
 	done := 0
-	for i := 0; i < total && i < len(m.goalMarks); i++ {
-		if m.goalMarks[i] == "done" {
-			done++
+	if total > 0 {
+		for _, mark := range m.goalMarks {
+			if mark == "done" {
+				done++
+			}
 		}
 	}
 	pct := 0
 	if total > 0 {
 		pct = done * 100 / total
 	}
-	return fmt.Sprintf("%d/%d  %d%%", done, total, pct)
+	parts = append(parts, fmt.Sprintf("%d/%d · %d%%", done, total, pct))
+
+	if m.workingTotal > 0 {
+		parts = append(parts, fmt.Sprintf("%d active", m.workingTotal))
+	}
+	if attn := m.attentionCount(); attn > 0 {
+		parts = append(parts, fmt.Sprintf("%d attention", attn))
+	}
+	line := strings.Join(parts, " │ ")
+	if len(line) > width-2 {
+		line = line[:width-2]
+	}
+	return line
 }
 
 func (m *Model) renderPlanDoc(width, height int) string {
@@ -451,43 +473,7 @@ func (m *Model) renderWork(width, _ int) string {
 	if len(m.proposals) > 0 {
 		b.WriteString(dimStyle.Render("  Start build: a or Enter on ▶ Start build") + "\n")
 	}
-	b.WriteString(m.statusBar(width))
 	return lipgloss.NewStyle().Width(width).Render(b.String())
-}
-
-func (m *Model) statusBar(width int) string {
-	var parts []string
-	phase := m.phaseLabel()
-	activity := m.orchActivity
-	if activity == "" {
-		activity = "idle"
-	}
-	parts = append(parts, phase+" · "+activity)
-
-	// Goal progress from task files
-	total := len(m.goals)
-	done := 0
-	if total > 0 {
-		for _, mark := range m.goalMarks {
-			if mark == "done" {
-				done++
-			}
-		}
-		pct := done * 100 / total
-		parts = append(parts, fmt.Sprintf("%d/%d · %d%%", done, total, pct))
-	}
-
-	if m.workingTotal > 0 {
-		parts = append(parts, fmt.Sprintf("%d active", m.workingTotal))
-	}
-	if attn := m.attentionCount(); attn > 0 {
-		parts = append(parts, fmt.Sprintf("%d attention", attn))
-	}
-	line := strings.Join(parts, " │ ")
-	if len(line) > width-2 {
-		line = line[:width-2]
-	}
-	return "\n" + dimStyle.Render(line) + "\n"
 }
 
 func (m *Model) renderChat(width, height int) string {
@@ -582,6 +568,9 @@ func paintChatLine(line store.Chat, width int) string {
 }
 
 func (m *Model) transcript(width int) string {
+	if m.selActive {
+		return m.renderSelectLines(width)
+	}
 	draft := m.draft
 	if draft != "" && len(m.chats) > 0 {
 		last := m.chats[len(m.chats)-1]
@@ -608,6 +597,51 @@ func (m *Model) transcript(width int) string {
 		}
 		b.WriteString(titleStyle.Render("orchestrator") + "\n")
 		b.WriteString(m.cachedDraft(draft, width))
+	}
+	return b.String()
+}
+
+func (m *Model) renderSelectLines(width int) string {
+	if len(m.selectLines) == 0 {
+		return dimStyle.Render("(no content)")
+	}
+	start, end := m.selStart, m.selEnd
+	if start.line > end.line || (start.line == end.line && start.col > end.col) {
+		start, end = end, start
+	}
+	var b strings.Builder
+	inv := lipgloss.NewStyle().Reverse(true)
+	for i, sl := range m.selectLines {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		raw := sl.raw
+		runes := []rune(raw)
+		if i >= start.line && i <= end.line {
+			if i == start.line && i == end.line {
+				// Same line.
+				before := string(runes[:start.col])
+				sel := string(runes[start.col:end.col])
+				after := string(runes[end.col:])
+				b.WriteString(dimStyle.Render(before))
+				b.WriteString(inv.Render(sel))
+				b.WriteString(dimStyle.Render(after))
+			} else if i == start.line {
+				before := string(runes[:start.col])
+				sel := string(runes[start.col:])
+				b.WriteString(dimStyle.Render(before))
+				b.WriteString(inv.Render(sel))
+			} else if i == end.line {
+				sel := string(runes[:end.col])
+				after := string(runes[end.col:])
+				b.WriteString(inv.Render(sel))
+				b.WriteString(dimStyle.Render(after))
+			} else {
+				b.WriteString(inv.Render(raw))
+			}
+		} else {
+			b.WriteString(dimStyle.Render(raw))
+		}
 	}
 	return b.String()
 }

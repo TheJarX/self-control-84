@@ -165,6 +165,24 @@ type Model struct {
 	lastFocus  focusPane
 
 	selectedChatID int64
+
+	// Text selection state for mouse drag.
+	selectLines []selectLine
+	selActive   bool
+	selStart    textPos
+	selEnd      textPos
+}
+
+// selectLine is one raw source line in the chat transcript.
+type selectLine struct {
+	msgID int64
+	raw   string
+}
+
+// textPos is a position in the raw source, using rune indexes.
+type textPos struct {
+	line int
+	col  int
 }
 
 type settingsForm struct {
@@ -287,6 +305,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		if msg.Button == tea.MouseLeft {
 			m.click(msg.X, msg.Y)
+		}
+		return m, nil
+	case tea.MouseMotionMsg:
+		if m.selActive && msg.Button == tea.MouseLeft {
+			m.selEnd = m.posFromMouse(msg.X, msg.Y)
+			m.selActive = true
+		}
+		return m, nil
+	case tea.MouseReleaseMsg:
+		if m.selActive {
+			// Normalize so start <= end.
+			if m.selStart.line > m.selEnd.line || (m.selStart.line == m.selEnd.line && m.selStart.col > m.selEnd.col) {
+				m.selStart, m.selEnd = m.selEnd, m.selStart
+			}
 		}
 		return m, nil
 	case tea.MouseWheelMsg:
@@ -897,27 +929,33 @@ func (m *Model) click(x, y int) {
 		// Determine which pane was clicked based on layout.
 		mid := m.width * 2 / 5
 		if m.width < 80 {
-			// Stacked layout: y determines pane.
 			if y < m.height/2 {
 				m.focus = focusWork
 				m.chatInsert = false
 				m.input.Blur()
-			} else {
-				m.focus = focusChat
-				m.chatInsert = true
-				_ = m.input.Focus()
+				return
 			}
 		} else {
 			if x < mid {
 				m.focus = focusWork
 				m.chatInsert = false
 				m.input.Blur()
-			} else {
-				m.focus = focusChat
-				m.chatInsert = true
-				_ = m.input.Focus()
+				return
 			}
 		}
+		// Clicked on chat pane.
+		if m.focus == focusWork || m.chatInsert {
+			m.focus = focusChat
+			m.chatInsert = true
+			_ = m.input.Focus()
+			return
+		}
+		// Already focused on chat in view mode — start selection.
+		m.buildSelectLines()
+		pos := m.posFromMouse(x, y)
+		m.selStart = pos
+		m.selEnd = pos
+		m.selActive = true
 	}
 }
 

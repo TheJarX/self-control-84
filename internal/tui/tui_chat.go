@@ -121,6 +121,10 @@ func (m *Model) viewKey(k string) tea.Cmd {
 		}
 		return nil
 	case "esc":
+		if m.selActive {
+			m.selActive = false
+			return nil
+		}
 		if m.chatMax || m.workMax {
 			m.chatMax = false
 			m.workMax = false
@@ -298,7 +302,93 @@ func (m *Model) launch(root string, tf task.File) (string, bool) {
 	return "started " + tf.Agent, true
 }
 
+func (m *Model) buildSelectLines() {
+	m.selectLines = nil
+	for _, c := range m.chats {
+		if c.Role != "user" && c.Role != "orchestrator" {
+			continue
+		}
+		for _, line := range strings.Split(c.Body, "\n") {
+			m.selectLines = append(m.selectLines, selectLine{msgID: c.ID, raw: line})
+		}
+	}
+}
+
+func (m *Model) posFromMouse(x, y int) textPos {
+	if len(m.selectLines) == 0 {
+		m.buildSelectLines()
+	}
+	// Convert screen Y to transcript line index using viewport scroll offset.
+	scrollOffset := m.chatVP.YOffset()
+	lineIdx := y + scrollOffset - 1 // subtract header line
+	if lineIdx < 0 {
+		lineIdx = 0
+	}
+	if lineIdx >= len(m.selectLines) {
+		lineIdx = len(m.selectLines) - 1
+	}
+	// Estimate column from X (approximate: each char is ~1 cell wide).
+	col := x
+	if col < 0 {
+		col = 0
+	}
+	runes := []rune(m.selectLines[lineIdx].raw)
+	if col > len(runes) {
+		col = len(runes)
+	}
+	return textPos{line: lineIdx, col: col}
+}
+
+func (m *Model) selectedText() string {
+	if !m.selActive || len(m.selectLines) == 0 {
+		return ""
+	}
+	start, end := m.selStart, m.selEnd
+	if start.line > end.line || (start.line == end.line && start.col > end.col) {
+		start, end = end, start
+	}
+	if start.line == end.line {
+		runes := []rune(m.selectLines[start.line].raw)
+		if start.col < len(runes) && end.col <= len(runes) {
+			return string(runes[start.col:end.col])
+		}
+		return ""
+	}
+	var parts []string
+	// First line suffix.
+	runes := []rune(m.selectLines[start.line].raw)
+	if start.col < len(runes) {
+		parts = append(parts, string(runes[start.col:]))
+	}
+	// Middle lines.
+	for i := start.line + 1; i < end.line; i++ {
+		parts = append(parts, m.selectLines[i].raw)
+	}
+	// Last line prefix.
+	runes = []rune(m.selectLines[end.line].raw)
+	if end.col > 0 && end.col <= len(runes) {
+		parts = append(parts, string(runes[:end.col]))
+	} else if end.col > 0 {
+		parts = append(parts, string(runes))
+	}
+	return strings.Join(parts, "\n")
+}
+
 func (m *Model) copySelectedMessage() tea.Cmd {
+	// If there's an active text selection, copy that instead.
+	if m.selActive {
+		body := m.selectedText()
+		if body == "" {
+			m.note = "nothing to copy"
+			return nil
+		}
+		if err := clipboard.WriteAll(body); err != nil {
+			m.note = "clipboard unavailable"
+			return nil
+		}
+		m.note = "copied"
+		return nil
+	}
 	if m.selectedChatID == 0 && len(m.chats) == 0 {
 		m.note = "nothing to copy"
 		return nil
@@ -314,7 +404,6 @@ func (m *Model) copySelectedMessage() tea.Cmd {
 		}
 	}
 	if body == "" {
-		// Fall back to the latest orchestrator reply.
 		for i := len(m.chats) - 1; i >= 0; i-- {
 			if m.chats[i].Role == "orchestrator" {
 				body = m.chats[i].Body
@@ -327,7 +416,6 @@ func (m *Model) copySelectedMessage() tea.Cmd {
 		return nil
 	}
 	if err := clipboard.WriteAll(body); err != nil {
-		// Fallback: show the text in the note line.
 		m.note = "clipboard unavailable"
 		return nil
 	}
