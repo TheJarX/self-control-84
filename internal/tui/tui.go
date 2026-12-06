@@ -160,6 +160,9 @@ type Model struct {
 	suggestions   []store.Suggestion
 	suggestSel    int
 	suggestActive bool
+
+	lastScreen screen
+	lastFocus  focusPane
 }
 
 type settingsForm struct {
@@ -298,10 +301,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteStartMsg, tea.PasteEndMsg:
 		return m, nil
 	case tea.PasteMsg:
-		if m.screen == scrSettings && m.sett.insert {
-			m.settPaste(msg.Content)
-		}
-		return m, nil
+		return m, m.handlePaste(msg)
 	case procMsg:
 		if msg.failed {
 			delete(m.orchID, msg.root)
@@ -370,10 +370,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case settingsSaveMsg:
 		m.applySettings(msg)
 		if msg.err == "" && m.screen == scrSettings {
-			m.screen = scrDash
-			if m.openRoot != "" {
-				m.screen = scrRepo
-			}
+			m.note = "settings saved"
+			m.closeSettings()
 		}
 		return m, nil
 	case pollMsg:
@@ -394,14 +392,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.palette.active {
-		k := keyOf(msg)
-		if k == "ctrl+p" {
-			m.togglePalette()
-			return nil
-		}
-		return m.paletteKey(k)
-	}
 	k := keyOf(msg)
 	if k == "ctrl+c" {
 		return m.quit()
@@ -409,6 +399,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if k == "ctrl+p" {
 		m.togglePalette()
 		return nil
+	}
+	if m.palette.active {
+		return m.paletteKey(msg)
 	}
 	if m.armed && k != "y" {
 		m.armed = false
@@ -1601,6 +1594,31 @@ func (m *Model) deterministicReport(doc plan.Doc, tasks []task.File) string {
 	return b.String()
 }
 
+func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
+	if m.palette.active {
+		if m.palette.insert {
+			m.palettePaste(msg.Content)
+		}
+		return nil
+	}
+	if m.help {
+		return nil
+	}
+	if m.screen == scrSettings {
+		m.settPaste(msg.Content)
+		return nil
+	}
+	if m.composing() {
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		if m.screen == scrPlan && m.focus == focusChat && m.chatInsert {
+			m.refreshMentions()
+		}
+		return cmd
+	}
+	return nil
+}
+
 func (m *Model) back() tea.Cmd {
 	if m.screen == scrSuggest {
 		m.screen = scrPlan
@@ -1861,13 +1879,20 @@ func clamp(i, n int) int {
 }
 
 func keyOf(k tea.KeyPressMsg) string {
-	if k.Mod&tea.ModCtrl != 0 {
-		if k.Code == 'c' || k.Text == "c" {
-			return "ctrl+c"
-		}
-		if k.Code == 'p' || k.Text == "\x10" {
-			return "ctrl+p"
-		}
+	chord := k.Keystroke()
+	switch chord {
+	case "ctrl+c", "ctrl+p", "ctrl+shift+c":
+		return chord
+	}
+	// Some terminals provide only the base code or control text for chords.
+	if k.Mod == tea.ModCtrl && (k.Code == 'c' || k.Text == "c") {
+		return "ctrl+c"
+	}
+	if k.Mod == tea.ModCtrl|tea.ModShift && (k.Code == 'c' || k.Text == "c" || k.Text == "C") {
+		return "ctrl+shift+c"
+	}
+	if k.Mod == tea.ModCtrl && (k.Code == 'p' || k.Text == "\x10") {
+		return "ctrl+p"
 	}
 	switch k.Code {
 	case tea.KeyUp:
@@ -1887,6 +1912,9 @@ func keyOf(k tea.KeyPressMsg) string {
 	}
 	if k.Text != "" {
 		return k.Text
+	}
+	if k.Mod != 0 {
+		return chord
 	}
 	return k.String()
 }

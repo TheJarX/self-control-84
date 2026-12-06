@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/rivo/uniseg"
 	"github.com/thejarx/self-control-84/internal/model"
 	"github.com/thejarx/self-control-84/internal/project"
 )
@@ -32,15 +34,23 @@ func (m *Model) startSettings() {
 	// Read raw file config so environment secrets are never displayed
 	// or accidentally persisted.
 	raw, _ := project.RawGlobal(m.configDir)
+	if m.screen != scrSettings {
+		m.lastScreen = m.screen
+		m.lastFocus = m.focus
+	}
 	m.screen = scrSettings
 	m.sett = settingsForm{
 		dirty:  false,
-		insert: true,
+		insert: false,
 		global: raw,
 		draft:  raw.Model,
 	}
-	m.input.SetValue("")
 	m.note = ""
+}
+
+func (m *Model) closeSettings() {
+	m.screen = m.lastScreen
+	m.focus = m.lastFocus
 }
 
 func (m *Model) renderSettings(width, height int) string {
@@ -135,12 +145,12 @@ func (m *Model) keyStatus(effective, raw string) string {
 func (m *Model) settingsKey(msg tea.KeyPressMsg) tea.Cmd {
 	k := keyOf(msg)
 	if m.sett.insert {
-		return m.settInsertKey(k)
+		return m.settInsertKey(msg, k)
 	}
 	return m.settViewKey(k)
 }
 
-func (m *Model) settInsertKey(k string) tea.Cmd {
+func (m *Model) settInsertKey(msg tea.KeyPressMsg, k string) tea.Cmd {
 	switch k {
 	case "esc":
 		m.sett.insert = false
@@ -159,15 +169,11 @@ func (m *Model) settInsertKey(k string) tea.Cmd {
 		}
 		return nil
 	default:
-		m.sett.dirty = true
-		switch m.sett.focus {
-		case settFieldURL:
-			m.sett.draft.BaseURL += k
-		case settFieldModel:
-			m.sett.draft.Name += k
-		case settFieldKey:
-			m.sett.draft.APIKey += k
+		if !printableText(msg.Text) {
+			return nil
 		}
+		m.sett.dirty = true
+		m.settAppend(msg.Text)
 		return nil
 	}
 }
@@ -178,10 +184,7 @@ func (m *Model) settViewKey(k string) tea.Cmd {
 		if m.sett.dirty {
 			m.note = "changes discarded"
 		}
-		m.screen = scrDash
-		if m.openRoot != "" {
-			m.screen = scrRepo
-		}
+		m.closeSettings()
 		return nil
 	case "i", "a":
 		m.sett.insert = true
@@ -214,17 +217,43 @@ func (m *Model) settViewKey(k string) tea.Cmd {
 }
 
 func handleBackspace(val string) string {
-	if len(val) > 0 {
-		return val[:len(val)-1]
+	if val == "" {
+		return val
 	}
-	return val
+	gr := uniseg.NewGraphemes(val)
+	lastStart := 0
+	for gr.Next() {
+		lastStart, _ = gr.Positions()
+	}
+	return val[:lastStart]
 }
 
-func (m *Model) settPaste(text string) {
-	if !m.sett.insert {
-		return
+func printableText(text string) bool {
+	if text == "" {
+		return false
 	}
-	m.sett.dirty = true
+	for _, r := range text {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func singleLineText(text string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '\r', '\n', '\t':
+			return ' '
+		}
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, text)
+}
+
+func (m *Model) settAppend(text string) {
 	switch m.sett.focus {
 	case settFieldURL:
 		m.sett.draft.BaseURL += text
@@ -233,6 +262,18 @@ func (m *Model) settPaste(text string) {
 	case settFieldKey:
 		m.sett.draft.APIKey += text
 	}
+}
+
+func (m *Model) settPaste(text string) {
+	if !m.sett.insert {
+		return
+	}
+	text = singleLineText(text)
+	if text == "" {
+		return
+	}
+	m.sett.dirty = true
+	m.settAppend(text)
 }
 
 func (m *Model) testConnection() tea.Cmd {

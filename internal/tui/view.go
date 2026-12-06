@@ -22,17 +22,17 @@ const helpText = `ctrl84 keys
 
 j/k or arrows  move inside the current section
 J/K            next or previous section
-enter          open the project or agent
-i              register a project by path
+enter          open item, accept proposal, or answer question
+i/a            insert mode in the chat; i also registers a project
 s              settings
+ctrl+p         command palette (view: j/k, i insert; insert: type)
 tab            move between the work list and the chat
 n              spawn a task inside the open project
 c              focus the orchestrator chat in insert mode
-esc            leave insert mode, or leave a maximized pane
-i              insert mode in the chat, or register a project on the home screen
+esc            leave insert mode, close overlay, or leave a maximized pane
 z              maximize the focused pane from view mode
 t              attention queue
-a              approve once, or accept a plan
+a              approve once (work view), or enter insert mode (chat)
 A              approve a command for this session
 b              approve similar requests in this project once
 B              approve those requests and remember them for this session
@@ -42,6 +42,10 @@ y              confirm a destructive command
 R              retry a blocked goal
 S              skip a goal
 C              cancel the current build
+o              view completion results
+P              permission suggestions
+Y              copy latest reply (chat view mode)
+ctrl+shift+c   copy latest reply (chat view mode; terminal dependent)
 q              back, or quit from the dashboard
 ?              toggle this help
 ctrl+c         quit
@@ -277,22 +281,12 @@ func (m *Model) planFooter() string {
 	default:
 		help = "j/k row  J/K section  tab chat  z plan  enter agent  n spawn  q back"
 	}
-	return dimStyle.Render(help + "  " + m.progressLabel())
-}
-
-func (m *Model) progressLabel() string {
-	total := len(m.goals)
-	done := 0
-	for i := 0; i < total && i < len(m.goalMarks); i++ {
-		if m.goalMarks[i] == "done" {
-			done++
-		}
+	line := help + "  " + m.statusBarLine()
+	if m.width <= 0 {
+		return ""
 	}
-	pct := 0
-	if total > 0 {
-		pct = done * 100 / total
-	}
-	return fmt.Sprintf("%d/%d  %d%%", done, total, pct)
+	line = lipgloss.NewStyle().Inline(true).MaxWidth(m.width).Render(line)
+	return dimStyle.Render(line)
 }
 
 func (m *Model) renderPlanDoc(width, height int) string {
@@ -445,11 +439,10 @@ func (m *Model) renderWork(width, _ int) string {
 	if len(m.proposals) > 0 {
 		b.WriteString(dimStyle.Render("  Start build: a or Enter on ▶ Start build") + "\n")
 	}
-	b.WriteString(m.statusBar(width))
 	return lipgloss.NewStyle().Width(width).Render(b.String())
 }
 
-func (m *Model) statusBar(width int) string {
+func (m *Model) statusBarLine() string {
 	var parts []string
 	phase := m.phaseLabel()
 	activity := m.orchActivity
@@ -458,18 +451,18 @@ func (m *Model) statusBar(width int) string {
 	}
 	parts = append(parts, phase+" · "+activity)
 
-	// Goal progress from task files
 	total := len(m.goals)
 	done := 0
-	if total > 0 {
-		for _, mark := range m.goalMarks {
-			if mark == "done" {
-				done++
-			}
+	for i := 0; i < total && i < len(m.goalMarks); i++ {
+		if m.goalMarks[i] == "done" {
+			done++
 		}
-		pct := done * 100 / total
-		parts = append(parts, fmt.Sprintf("%d/%d · %d%%", done, total, pct))
 	}
+	pct := 0
+	if total > 0 {
+		pct = done * 100 / total
+	}
+	parts = append(parts, fmt.Sprintf("%d/%d · %d%%", done, total, pct))
 
 	if m.workingTotal > 0 {
 		parts = append(parts, fmt.Sprintf("%d active", m.workingTotal))
@@ -477,11 +470,7 @@ func (m *Model) statusBar(width int) string {
 	if attn := m.attentionCount(); attn > 0 {
 		parts = append(parts, fmt.Sprintf("%d attention", attn))
 	}
-	line := strings.Join(parts, " │ ")
-	if len(line) > width-2 {
-		line = line[:width-2]
-	}
-	return "\n" + dimStyle.Render(line) + "\n"
+	return strings.Join(parts, " │ ")
 }
 
 func (m *Model) renderChat(width, height int) string {

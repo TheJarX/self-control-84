@@ -108,16 +108,11 @@ func (m *Model) viewKey(k string) tea.Cmd {
 		m.pageChat(true)
 	case "z":
 		m.toggleFocusedMax()
-	case "a":
-		if len(m.proposals) > 0 {
-			m.acceptProposal(m.proposals[0])
-			return m.loadCmd()
-		}
+	case "a", "i":
 		m.chatInsert = true
 		return m.input.Focus()
-	case "i":
-		m.chatInsert = true
-		return m.input.Focus()
+	case "Y", "ctrl+shift+c":
+		return m.copyLatestReply()
 	case "esc":
 		if m.chatMax || m.workMax {
 			m.chatMax = false
@@ -292,6 +287,26 @@ func (m *Model) launch(root string, tf task.File) (string, bool) {
 		m.procs[tf.Agent] = cmd.Process
 	}
 	return "started " + tf.Agent, true
+}
+
+func latestOrchestratorReply(chats []store.Chat) (string, bool) {
+	for i := len(chats) - 1; i >= 0; i-- {
+		if chats[i].Role == "orchestrator" && chats[i].Body != "" {
+			return chats[i].Body, true
+		}
+	}
+	return "", false
+}
+
+func (m *Model) copyLatestReply() tea.Cmd {
+	body, ok := latestOrchestratorReply(m.chats)
+	if !ok {
+		m.note = "nothing to copy"
+		return nil
+	}
+	// OSC52 is fire-and-forget; terminals do not acknowledge a clipboard write.
+	m.note = "copy sent to terminal"
+	return tea.SetClipboard(body)
 }
 
 func (m *Model) kickSpawns() {
