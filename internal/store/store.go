@@ -172,13 +172,22 @@ func migrate(db *sql.DB) error {
 		if _, err := db.Exec(`UPDATE schema_version SET version = 9`); err != nil {
 			return err
 		}
+		version = 9
+	}
+	if version < 10 {
+		if _, err := db.Exec(schemaV10); err != nil {
+			return err
+		}
+		if _, err := db.Exec(`UPDATE schema_version SET version = 10`); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 const schema = `
 CREATE TABLE schema_version (version INTEGER NOT NULL);
-INSERT INTO schema_version (version) VALUES (9);
+INSERT INTO schema_version (version) VALUES (10);
 
 CREATE TABLE agents (
   id TEXT PRIMARY KEY,
@@ -296,6 +305,22 @@ CREATE TABLE user_questions (
 );
 
 CREATE INDEX idx_questions_project ON user_questions(project_path, status);
+
+CREATE TABLE permission_suggestions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_path TEXT NOT NULL,
+  effort_id TEXT NOT NULL,
+  rule_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  display TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  cap_id TEXT NOT NULL DEFAULT '',
+  traits TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT NOT NULL DEFAULT '',
+  UNIQUE(project_path, effort_id, rule_key)
+);
 `
 
 const schemaV7 = `
@@ -322,6 +347,25 @@ CREATE TABLE IF NOT EXISTS permission_suggestions (
   created_at TEXT NOT NULL,
   resolved_at TEXT NOT NULL DEFAULT '',
   UNIQUE(effort_id, rule_key)
+);
+`
+
+const schemaV10 = `
+DROP TABLE IF EXISTS permission_suggestions;
+CREATE TABLE permission_suggestions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_path TEXT NOT NULL,
+  effort_id TEXT NOT NULL,
+  rule_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  display TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  cap_id TEXT NOT NULL DEFAULT '',
+  traits TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT NOT NULL DEFAULT '',
+  UNIQUE(project_path, effort_id, rule_key)
 );
 `
 
