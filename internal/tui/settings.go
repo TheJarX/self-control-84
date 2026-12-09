@@ -325,7 +325,6 @@ func (m *Model) applySettings(msg settingsSaveMsg) {
 		m.sett.note = msg.err
 		return
 	}
-	m.sett.draft = m.sett.draft
 	m.global.Model = m.sett.draft
 	m.sett.note = "saved"
 	m.sett.testOK = false

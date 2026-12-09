@@ -84,3 +84,44 @@ Tests construct a `Model` and call `Update`, `onKey`, or a render helper. They d
 ## Docs
 
 User-facing behavior goes in the matching guide: getting started, dashboard, projects and tasks, permissions, or orchestrator. Process and schema facts go in `architecture.md`. This file is for the workflow and the invariants above. When a change alters what a person sees, update the guide in the same change. The PRD stays the spec. Do not describe an unbuilt spec item as if it already runs.
+
+## Git hooks
+
+Versioned hooks live in `.githooks/`. Install them once after cloning:
+
+```shell
+make setup-hooks
+```
+
+| Hook | When | What it does |
+| --- | --- | --- |
+| `commit-msg` | Before recording a commit | Validates the subject follows Conventional Commits. |
+| `pre-commit` | Before recording a commit | Checks for whitespace errors, conflict markers, and that staged `.go` files are `gofmt`-clean. |
+| `pre-push` | Before pushing | Runs `make verify` (format check, vet, full test suite, build). |
+
+### Conventional Commits
+
+Subject format:
+
+```
+type(optional-scope)!: description
+```
+
+- **Types:** `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`.
+- **Scope:** lowercase alphanumeric with `.`, `_`, `-`, `/` (e.g., `agent`, `tui`, `store`).
+- **Breaking change:** add `!` before the colon.
+- **Description:** non-empty, keep under 72 characters.
+
+Git-generated merge and revert messages are allowed automatically.
+
+### Verifying locally
+
+```shell
+make verify    # fmt-check → vet → test → build
+make fmt       # format all Go source
+make fmt-check # check without modifying
+```
+
+### Bypassing hooks
+
+Hooks can be skipped with `--no-verify`, but this should be rare. CI will enforce the same checks.

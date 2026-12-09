@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Whitespace errors and conflict markers
+git diff --cached --check
+
+# Staged Go files must be gofmt-clean
+unformatted=$(git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' | xargs -0 gofmt -l)
+if [ -n "$unformatted" ]; then
+    echo "ERROR: staged Go files are not gofmt-clean:" >&2
+    echo "$unformatted" >&2
+    echo "Run 'make fmt' and restage." >&2
+    exit 1
+fi
