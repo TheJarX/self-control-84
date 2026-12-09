@@ -556,6 +556,9 @@ func (s *Store) Reap(alive func(pid int) bool) ([]string, error) {
 		if err := s.SetAgentStatus(d.id, "failed", "", true); err != nil {
 			return nil, err
 		}
+		if err := s.DenyPendingForAgent(d.id); err != nil {
+			return nil, err
+		}
 		paths = append(paths, d.task)
 	}
 	rows2, err := s.db.Query(`SELECT id, pid FROM orchestrators WHERE status = 'running'`)
@@ -587,17 +590,19 @@ func (s *Store) Reap(alive func(pid int) bool) ([]string, error) {
 
 // MarkSessionStopped marks unfinished agents in the session as failed.
 func (s *Store) MarkSessionStopped(session string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT task_path FROM agents WHERE session_id = ? AND status IN ('in_progress', 'blocked', 'pending')`, session)
+	rows, err := s.db.Query(`SELECT id, task_path FROM agents WHERE session_id = ? AND status IN ('in_progress', 'blocked', 'pending')`, session)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var paths []string
+	var agentIDs []string
 	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
+		var id, p string
+		if err := rows.Scan(&id, &p); err != nil {
 			return nil, err
 		}
+		agentIDs = append(agentIDs, id)
 		paths = append(paths, p)
 	}
 	if err := rows.Err(); err != nil {
@@ -605,6 +610,11 @@ func (s *Store) MarkSessionStopped(session string) ([]string, error) {
 	}
 	if _, err := s.db.Exec(`UPDATE agents SET status = 'failed', ended_at = ? WHERE session_id = ? AND status IN ('in_progress', 'blocked', 'pending')`, now(), session); err != nil {
 		return nil, err
+	}
+	for _, id := range agentIDs {
+		if err := s.DenyPendingForAgent(id); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := s.db.Exec(`UPDATE orchestrators SET status = 'failed', ended_at = ? WHERE session_id = ? AND status = 'running'`, now(), session); err != nil {
 		return nil, err
@@ -723,6 +733,12 @@ func (s *Store) Resolve(id int64, status string) error {
 		return fmt.Errorf("request %d is not pending", id)
 	}
 	return nil
+}
+
+// DenyPendingForAgent marks every pending request for the agent as denied.
+func (s *Store) DenyPendingForAgent(agentID string) error {
+	_, err := s.db.Exec(`UPDATE permission_requests SET status = 'denied', resolved_at = ? WHERE agent_id = ? AND status = 'pending'`, now(), agentID)
+	return err
 }
 
 // AddGrant remembers a session grant.

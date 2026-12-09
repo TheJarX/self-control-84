@@ -211,6 +211,64 @@ CREATE UNIQUE INDEX idx_spawn_task ON spawn_requests(task_path);
 	}
 }
 
+func TestReapDeniesPendingRequests(t *testing.T) {
+	s := openTest(t)
+	if err := s.InsertAgent(Agent{
+		ID: "agent-dead", SessionID: "sess", ProjectPath: "/proj",
+		TaskID: "TASK-001", TaskPath: "/proj/t.md", PID: 99999, Status: "blocked",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.InsertRequest(Request{
+		AgentID: "agent-dead", ProjectPath: "/proj", Kind: "command",
+		Display: "echo", Payload: `["echo"]`, Status: "pending",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reap(func(int) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	req, err := s.GetRequest(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Status != "denied" {
+		t.Fatalf("status %q", req.Status)
+	}
+	pending, err := s.Pending()
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending %v %+v", err, pending)
+	}
+}
+
+func TestMarkSessionStoppedDeniesPendingRequests(t *testing.T) {
+	s := openTest(t)
+	if err := s.InsertAgent(Agent{
+		ID: "agent-stop", SessionID: "sess-stop", ProjectPath: "/proj",
+		TaskID: "TASK-001", TaskPath: "/proj/t.md", PID: 1, Status: "blocked",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.InsertRequest(Request{
+		AgentID: "agent-stop", ProjectPath: "/proj", Kind: "command",
+		Display: "echo", Payload: `["echo"]`, Status: "pending",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MarkSessionStopped("sess-stop"); err != nil {
+		t.Fatal(err)
+	}
+	req, err := s.GetRequest(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Status != "denied" {
+		t.Fatalf("status %q", req.Status)
+	}
+}
+
 func TestFreshAndMigratedHavePermissionSuggestions(t *testing.T) {
 	fresh := openTest(t)
 	assertSuggestionTable(t, fresh)

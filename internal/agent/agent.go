@@ -412,7 +412,7 @@ func (a *runner) runCommand(ctx context.Context, raw string) string {
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return "error: " + err.Error()
 	}
-	return a.runArgv(ctx, in.Argv)
+	return a.runArgv(ctx, in.Argv, 0)
 }
 
 func (a *runner) bash(ctx context.Context, raw string) string {
@@ -431,24 +431,24 @@ func (a *runner) bash(ctx context.Context, raw string) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	runCtx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	if !shell {
-		return a.runArgv(runCtx, argv)
+		return a.runArgv(ctx, argv, limit)
 	}
 	display := a.red.Scrub(strings.TrimSpace(in.Command))
 	shellArgv := ShellArgv(in.Command)
 	payload, _ := json.Marshal(shellArgv)
-	ok, err := a.waitApproval(runCtx, "command", display, string(payload), "bash:"+display, ShellDestructive(in.Command))
+	ok, err := a.waitApproval(ctx, "command", display, string(payload), "bash:"+display, ShellDestructive(in.Command))
 	if err != nil {
-		if runCtx.Err() != nil {
-			return "error: timed out"
+		if ctx.Err() != nil {
+			return "error: cancelled"
 		}
 		return "error: " + err.Error()
 	}
 	if !ok {
 		return "denied"
 	}
+	runCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	stdout, stderr, code, err := a.exec.Execute(runCtx, a.work, shellArgv)
 	if err != nil {
 		if runCtx.Err() != nil {
@@ -459,39 +459,50 @@ func (a *runner) bash(ctx context.Context, raw string) string {
 	return formatOutput(stdout, stderr, code)
 }
 
-func (a *runner) runArgv(ctx context.Context, argv []string) string {
+func (a *runner) runArgv(ctx context.Context, argv []string, execTimeout time.Duration) string {
 	if len(argv) == 0 {
 		return "error: argv is empty"
 	}
 	if err := a.reloadGrants(); err != nil {
 		return "error: " + err.Error()
 	}
-	res, err := a.exec.Run(ctx, a.work, a.traits, a.grants, argv)
+	d, err := a.engine.Evaluate(permissions.Input{
+		Project: a.work, Traits: a.traits, Grants: a.grants, Op: "command", Argv: argv,
+	})
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	if res.NeedApproval {
+	display := a.red.Scrub(d.Display)
+	if d.Effect != permissions.Allow {
 		payload, _ := json.Marshal(argv)
-		ok, err := a.waitApproval(ctx, "command", res.Display, string(payload), res.RuleKey, res.Destructive)
+		ok, err := a.waitApproval(ctx, "command", display, string(payload), d.RuleKey, d.Destructive)
 		if err != nil {
 			if ctx.Err() != nil {
-				return "error: timed out"
+				return "error: cancelled"
 			}
 			return "error: " + err.Error()
 		}
 		if !ok {
 			return "denied"
 		}
-		stdout, stderr, code, err := a.exec.Execute(ctx, a.work, argv)
-		if err != nil {
-			if ctx.Err() != nil {
-				return "error: timed out"
-			}
-			return "error: " + err.Error()
-		}
-		return formatOutput(stdout, stderr, code)
 	}
-	return formatOutput(res.Stdout, res.Stderr, res.Exit)
+	execCtx := ctx
+	cancel := func() {}
+	if execTimeout > 0 {
+		execCtx, cancel = context.WithTimeout(ctx, execTimeout)
+	}
+	defer cancel()
+	stdout, stderr, code, err := a.exec.Execute(execCtx, a.work, argv)
+	if err != nil {
+		if execCtx.Err() != nil && execTimeout > 0 {
+			return "error: timed out"
+		}
+		if ctx.Err() != nil {
+			return "error: cancelled"
+		}
+		return "error: " + err.Error()
+	}
+	return formatOutput(stdout, stderr, code)
 }
 
 func (a *runner) updateTask(raw string) string {
@@ -629,6 +640,7 @@ func (a *runner) waitApproval(ctx context.Context, kind, display, payload, ruleK
 		}
 		select {
 		case <-ctx.Done():
+			_ = a.store.Resolve(id, "denied")
 			return false, ctx.Err()
 		case <-time.After(200 * time.Millisecond):
 		}
