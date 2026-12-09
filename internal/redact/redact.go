@@ -16,16 +16,22 @@ type Redactor struct {
 
 const marker = "[REDACTED]"
 
+var secretEnvName = regexp.MustCompile(`(?i)(key|token|secret|password|credential|auth)`)
+
+// SecretEnvName reports whether a variable name is treated as holding a secret.
+func SecretEnvName(key string) bool {
+	return secretEnvName.MatchString(key)
+}
+
 // New builds a redactor from an environment list of KEY=VALUE entries.
 func New(environ []string) *Redactor {
 	var secrets []string
-	nameRe := regexp.MustCompile(`(?i)(key|token|secret|password|credential|auth)`)
 	for _, entry := range environ {
 		key, val, ok := strings.Cut(entry, "=")
 		if !ok || len(val) < 8 || strings.TrimSpace(val) == "" {
 			continue
 		}
-		if nameRe.MatchString(key) {
+		if SecretEnvName(key) {
 			secrets = append(secrets, val)
 		}
 	}

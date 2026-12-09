@@ -73,4 +73,6 @@ Text that is logged, shown in an approval, or sent back to the model is scrubbed
 
 The replacement text is `[REDACTED]`. The command that actually runs still receives the original argv. The stored approval payload keeps the original argv too, so an approved command can run. That payload is not printed in the UI.
 
+Commands started by the executor get a copy of the process environment with those same secret-named variables removed. The agent process keeps its own environment so it can call the model. A secret under an ordinary name is not stripped.
+
 This is pattern matching. It misses secrets that look like ordinary words, and it can hide a line the agent needed to read.
