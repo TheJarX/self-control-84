@@ -287,6 +287,7 @@ func TestStreamAcceptsJSONBody(t *testing.T) {
 
 func TestStreamHTTPError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "0")
 		w.WriteHeader(http.StatusBadGateway)
 		_, _ = io.WriteString(w, "bad gateway")
 	}))
@@ -294,5 +295,28 @@ func TestStreamHTTPError(t *testing.T) {
 	_, err := New(srv.URL, "", "local").Stream(context.Background(), nil, []any{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "502") {
 		t.Fatal(err)
+	}
+}
+
+func TestCompleteRetries429ThenSucceeds(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if hits == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, "rate limited")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	msg, err := New(srv.URL, "", "local").Complete(context.Background(), []Message{{Role: "user", Content: "hi"}}, []any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits != 2 || msg.Content != "ok" {
+		t.Fatalf("hits=%d msg=%+v", hits, msg)
 	}
 }
