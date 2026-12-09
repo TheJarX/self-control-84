@@ -101,7 +101,7 @@ INSERT INTO agents (id, session_id, project_path, task_id, task_path, status, st
 	if err := s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
+	if version != 10 {
 		t.Fatalf("version %d", version)
 	}
 	list, err := s.ListAgents("/p", 10)
@@ -182,7 +182,7 @@ CREATE UNIQUE INDEX idx_spawn_task ON spawn_requests(task_path);
 	if err := s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
+	if version != 10 {
 		t.Fatalf("version %d", version)
 	}
 	if err := s.SetDraft("orch-v4", "hel"); err != nil {
@@ -208,6 +208,134 @@ CREATE UNIQUE INDEX idx_spawn_task ON spawn_requests(task_path);
 	_, draft, err = s.ChatView("/p", "orch-v4", 20)
 	if err != nil || draft != "" {
 		t.Fatalf("reaped draft %q %v", draft, err)
+	}
+}
+
+func TestReapDeniesPendingRequests(t *testing.T) {
+	s := openTest(t)
+	if err := s.InsertAgent(Agent{
+		ID: "agent-dead", SessionID: "sess", ProjectPath: "/proj",
+		TaskID: "TASK-001", TaskPath: "/proj/t.md", PID: 99999, Status: "blocked",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.InsertRequest(Request{
+		AgentID: "agent-dead", ProjectPath: "/proj", Kind: "command",
+		Display: "echo", Payload: `["echo"]`, Status: "pending",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reap(func(int) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	req, err := s.GetRequest(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Status != "denied" {
+		t.Fatalf("status %q", req.Status)
+	}
+	pending, err := s.Pending()
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending %v %+v", err, pending)
+	}
+}
+
+func TestMarkSessionStoppedDeniesPendingRequests(t *testing.T) {
+	s := openTest(t)
+	if err := s.InsertAgent(Agent{
+		ID: "agent-stop", SessionID: "sess-stop", ProjectPath: "/proj",
+		TaskID: "TASK-001", TaskPath: "/proj/t.md", PID: 1, Status: "blocked",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.InsertRequest(Request{
+		AgentID: "agent-stop", ProjectPath: "/proj", Kind: "command",
+		Display: "echo", Payload: `["echo"]`, Status: "pending",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MarkSessionStopped("sess-stop"); err != nil {
+		t.Fatal(err)
+	}
+	req, err := s.GetRequest(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Status != "denied" {
+		t.Fatalf("status %q", req.Status)
+	}
+}
+
+func TestFreshAndMigratedHavePermissionSuggestions(t *testing.T) {
+	fresh := openTest(t)
+	assertSuggestionTable(t, fresh)
+	var freshVersion int
+	if err := fresh.db.QueryRow(`SELECT version FROM schema_version`).Scan(&freshVersion); err != nil {
+		t.Fatal(err)
+	}
+	if freshVersion != 10 {
+		t.Fatalf("fresh version %d", freshVersion)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a database stamped 9 without the table, the bug this migration fixes
+	_, err = db.Exec(`
+CREATE TABLE schema_version (version INTEGER NOT NULL);
+INSERT INTO schema_version (version) VALUES (9);
+CREATE TABLE agents (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL DEFAULT '',
+  project_path TEXT NOT NULL DEFAULT '',
+  task_id TEXT NOT NULL DEFAULT '',
+  task_path TEXT NOT NULL DEFAULT '',
+  pid INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL DEFAULT '',
+  ended_at TEXT NOT NULL DEFAULT ''
+);
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	migrated, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrated.Close()
+	assertSuggestionTable(t, migrated)
+	var migratedVersion int
+	if err := migrated.db.QueryRow(`SELECT version FROM schema_version`).Scan(&migratedVersion); err != nil {
+		t.Fatal(err)
+	}
+	if migratedVersion != 10 {
+		t.Fatalf("migrated version %d", migratedVersion)
+	}
+}
+
+func assertSuggestionTable(t *testing.T, s *Store) {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='permission_suggestions'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("permission_suggestions table count %d", n)
+	}
+	if _, err := s.InsertSuggestion(Suggestion{
+		ProjectPath: "/p", EffortID: "e", RuleKey: "argv:[\"ls\"]", Kind: "argv",
+		Display: "ls", Payload: `["ls"]`, Status: "pending",
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

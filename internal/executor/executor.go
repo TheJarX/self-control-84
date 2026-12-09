@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 
 	"github.com/thejarx/self-control-84/internal/permissions"
@@ -76,6 +78,8 @@ func (e *Executor) Execute(ctx context.Context, project string, argv []string) (
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = project
+	// name-only strip; a secret under an ordinary name still leaks. Isolation replaces this.
+	cmd.Env = scrubbedEnv(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var stdout, stderr capBuffer
 	stdout.max = maxCapture
@@ -121,6 +125,18 @@ func (e *Executor) finish(b *capBuffer) string {
 		s += "\n[truncated]"
 	}
 	return e.Redact.Scrub(s)
+}
+
+func scrubbedEnv(environ []string) []string {
+	out := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		key, _, ok := strings.Cut(entry, "=")
+		if !ok || redact.SecretEnvName(key) {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 type capBuffer struct {

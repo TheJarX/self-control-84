@@ -153,6 +153,24 @@ func TestExecuteCleansUpBackgroundProcessesAfterShellExit(t *testing.T) {
 	}
 }
 
+func TestExecuteStripsSecretEnv(t *testing.T) {
+	t.Setenv("CTRL84_API_KEY", "supersecret-value-xyz")
+	t.Setenv("CTRL84_SAFE_FLAG", "keep-me")
+	ex := &Executor{Redact: redact.New(nil)}
+	stdout, _, code, err := ex.Execute(context.Background(), t.TempDir(), []string{
+		"/bin/sh", "-c", `if [ -n "${CTRL84_API_KEY+x}" ]; then printf leaked; else printf clean; fi; printf ':%s' "${CTRL84_SAFE_FLAG:-missing}"`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 {
+		t.Fatalf("exit %d stdout=%q", code, stdout)
+	}
+	if stdout != "clean:keep-me" {
+		t.Fatalf("stdout = %q", stdout)
+	}
+}
+
 func TestExecuteNormalCommandIsUnaffected(t *testing.T) {
 	if !hasBash() {
 		t.Skip("bash not available")

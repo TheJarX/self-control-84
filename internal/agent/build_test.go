@@ -607,3 +607,18 @@ func countBody(chats []store.Chat, needle string) int {
 	}
 	return n
 }
+
+func TestWantsBuildExactPhrases(t *testing.T) {
+	yes := []string{"build", "Build it!", "start building", "start the build", "go ahead and build", "ship it."}
+	for _, s := range yes {
+		if !wantsBuild(s) {
+			t.Fatalf("expected match for %q", s)
+		}
+	}
+	no := []string{"don't build it yet", "please build it when ready", "start", "deploy", "implement", "lets go"}
+	for _, s := range no {
+		if wantsBuild(s) {
+			t.Fatalf("unexpected match for %q", s)
+		}
+	}
+}

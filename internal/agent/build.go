@@ -28,11 +28,10 @@ func wantsBuild(body string) bool {
 	s := strings.ToLower(strings.TrimSpace(body))
 	s = strings.TrimRight(s, ".!")
 	switch s {
-	case "build", "build it", "start building", "start the build", "go ahead and build", "ship it",
-		"let's build", "lets build", "lets go", "let's go", "deploy", "implement", "start":
+	case "build", "build it", "start building", "start the build", "go ahead and build", "ship it":
 		return true
 	default:
-		return strings.Contains(s, "build it") || strings.Contains(s, "start build")
+		return false
 	}
 }
 

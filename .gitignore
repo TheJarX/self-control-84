@@ -1,3 +1,5 @@
+# ctrl84
+.ctrl84
 # Binaries
 bin/
 *.exe
@@ -28,3 +30,4 @@ bin/
 # Environment
 .env
 .env.local
+
