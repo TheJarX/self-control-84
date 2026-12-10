@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+commit_msg_file="$1"
+subject=$(grep -v '^#' "$commit_msg_file" | head -n1)
+
+# Allow auto-generated merge and revert subjects
+if echo "$subject" | grep -qE '^(Merge |Revert ")'; then
+    exit 0
+fi
+
+conventional_regex='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/-]+\))?(!)?: [^[:space:]]'
+
+if ! echo "$subject" | grep -qE "$conventional_regex"; then
+    echo "ERROR: commit message does not follow Conventional Commits format." >&2
+    echo "" >&2
+    echo "  type(optional-scope)!: description" >&2
+    echo "" >&2
+    echo "Examples:" >&2
+    echo "  fix(agent): retry stalled workers" >&2
+    echo "  feat(tui)!: replace effort navigation keys" >&2
+    echo "  docs: explain hook setup" >&2
+    echo "  refactor(store): extract migration helper" >&2
+    echo "" >&2
+    echo "Types: build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test" >&2
+    echo "Scope: lowercase alphanumeric with . _ - /" >&2
+    echo "Breaking changes: append ! before the colon" >&2
+    exit 1
+fi

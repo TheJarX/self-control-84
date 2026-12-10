@@ -1,7 +1,7 @@
 export GOMODCACHE := $(CURDIR)/.cache/go/mod
 export GOCACHE := $(CURDIR)/.cache/go/build
 
-.PHONY: test build e2e
+.PHONY: test e2e build fmt fmt-check vet verify setup-hooks
 
 test:
 	go test ./...
@@ -12,3 +12,28 @@ e2e:
 build:
 	mkdir -p bin
 	go build -o bin/ctrl84 ./cmd/ctrl84
+
+fmt:
+	go fmt ./...
+
+fmt-check:
+	@output=$$(git ls-files -z '*.go' | xargs -0 gofmt -l); \
+	if [ -n "$$output" ]; then \
+		echo "ERROR: Go files need formatting:"; \
+		echo "$$output"; \
+		echo "Run 'make fmt' to fix."; \
+		exit 1; \
+	fi
+
+vet:
+	go vet ./...
+
+verify:
+	$(MAKE) fmt-check
+	$(MAKE) vet
+	$(MAKE) test
+	$(MAKE) build
+
+setup-hooks:
+	git config core.hooksPath .githooks
+	@echo "Git hooks configured (core.hooksPath = .githooks)."

@@ -60,3 +60,22 @@ Press `?` inside the dashboard for the key list.
 - [Orchestrator](docs/orchestrator.md) covers the plan, the chat, and the build loop.
 - [Architecture](docs/architecture.md) covers the processes and the packages.
 - [Development](docs/dev-guide.md) covers the build, the tests, and where to change the code.
+
+## Contributing
+
+This repository uses [Conventional Commits](https://www.conventionalcommits.org/) and ships
+versioned Git hooks to enforce it. Install them once after cloning:
+
+```shell
+make setup-hooks
+```
+
+The hooks run before every commit and push:
+
+| Hook | When | What it does |
+|---|---|---|
+| `commit-msg` | Before commit | Validates the commit message format. |
+| `pre-commit` | Before commit | Checks whitespace and staged `.go` files. |
+| `pre-push` | Before push | Runs `make verify` (fmt, vet, tests, build). |
+
+Run `make verify` manually at any time.
