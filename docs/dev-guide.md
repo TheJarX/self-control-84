@@ -97,7 +97,7 @@ make setup-hooks
 | --- | --- | --- |
 | `commit-msg` | Before recording a commit | Validates the subject follows Conventional Commits. |
 | `pre-commit` | Before recording a commit | Checks for whitespace errors, conflict markers, and that staged `.go` files are `gofmt`-clean. |
-| `pre-push` | Before pushing | Runs `make verify` (format check, vet, full test suite, build). |
+| `pre-push` | Before pushing | Clears Git's hook environment, then runs `make verify` (format check, vet, full test suite, build). |
 
 ### Conventional Commits
 
