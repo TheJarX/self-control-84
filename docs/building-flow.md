@@ -168,7 +168,7 @@ When the last goal finishes:
 3. A completion report is generated:
    - **Deterministic fallback**: goal checklist and task summaries.
    - **Model enhancement**: the orchestrator is called once with a completion prompt to produce What / Why / How / Evidence sections. On failure the deterministic version is kept.
-   - Written to `.ctrl84/efforts/<id>/completion.md`.
+   - Written to `.ctrl84/efforts/<id>/completion.md`. The chat limit does not shorten this file. Task summaries are copied in full.
 4. The outcome screen (press `o` or select **Review results**) renders the report.
 
 ### Durable built state

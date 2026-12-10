@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thejarx/self-control-84/internal/diff"
 	"github.com/thejarx/self-control-84/internal/model"
@@ -282,7 +283,7 @@ func (o *orchestrator) keepText(triggerRole, content string) error {
 	if err := o.store.SetActivity(o.id, ""); err != nil {
 		return err
 	}
-	content = strings.TrimSpace(o.red.Scrub(content))
+	content = fitChat(strings.TrimSpace(o.red.Scrub(content)))
 	if content == "" {
 		return o.store.SetDraft(o.id, "")
 	}
@@ -329,7 +330,128 @@ func (d *draftSink) flush(force bool) error {
 		return nil
 	}
 	d.last = time.Now()
-	return d.o.store.SetDraft(d.o.id, d.o.red.Scrub(d.acc.String()))
+	return d.o.store.SetDraft(d.o.id, fitChat(d.o.red.Scrub(d.acc.String())))
+}
+
+// chatMaxRunes and chatMaxFenceLines bound a stored chat reply.
+// Tool results, propose_plan markdown, and the built-phase completion
+// report do not pass through fitChat.
+const (
+	chatMaxRunes      = 2000
+	chatMaxFenceLines = 4
+	chatCodeOmitted   = "I can't paste that implementation here. Add it as a goal, then build."
+)
+
+// fitChat shortens a chat reply. A fenced block longer than chatMaxFenceLines
+// is replaced. A file handoff, or a reply that is only that block, becomes one
+// sentence. Any reply still over chatMaxRunes is cut.
+func fitChat(content string) string {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return ""
+	}
+	trimmed, replaced := omitLongFences(content)
+	trimmed = strings.TrimSpace(trimmed)
+	if replaced > 0 && leadInLines(trimmed) <= 2 {
+		return chatCodeOmitted
+	}
+	if utf8.RuneCountInString(trimmed) <= chatMaxRunes {
+		return trimmed
+	}
+	cut := strings.TrimSpace(string([]rune(trimmed)[:chatMaxRunes]))
+	return cut + "\n\n(truncated)"
+}
+
+// omitLongFences copies short fences through. A longer fence becomes one
+// omission line. The count is how many fences were removed.
+func omitLongFences(content string) (string, int) {
+	lines := strings.Split(content, "\n")
+	out := make([]string, 0, len(lines))
+	replaced := 0
+	for i := 0; i < len(lines); {
+		mark, ok := openingFence(lines[i])
+		if !ok {
+			out = append(out, lines[i])
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(lines) && !closingFence(lines[j], mark) {
+			j++
+		}
+		end := len(lines)
+		body := len(lines) - i - 1
+		if j < len(lines) {
+			end = j + 1
+			body = j - i - 1
+		}
+		if body > chatMaxFenceLines {
+			replaced++
+			out = append(out, fmt.Sprintf("(omitted %d lines)", body))
+			i = end
+			continue
+		}
+		out = append(out, lines[i:end]...)
+		i = end
+	}
+	return strings.Join(out, "\n"), replaced
+}
+
+// leadInLines counts prose lines, skipping blanks and omission notes.
+func leadInLines(s string) int {
+	n := 0
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "(omitted ") {
+			continue
+		}
+		n++
+	}
+	return n
+}
+
+func openingFence(line string) (string, bool) {
+	rest, ok := fenceRest(line)
+	if !ok || len(rest) < 3 {
+		return "", false
+	}
+	ch := rest[0]
+	if ch != '`' && ch != '~' {
+		return "", false
+	}
+	n := 0
+	for n < len(rest) && rest[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return "", false
+	}
+	return rest[:n], true
+}
+
+func closingFence(line, mark string) bool {
+	rest, ok := fenceRest(line)
+	if !ok || !strings.HasPrefix(rest, mark) {
+		return false
+	}
+	for i := 0; i < len(rest); i++ {
+		if rest[i] != mark[0] {
+			return false
+		}
+	}
+	return true
+}
+
+func fenceRest(line string) (string, bool) {
+	raw := strings.TrimRight(line, " \t")
+	spaces := 0
+	for spaces < len(raw) && raw[spaces] == ' ' {
+		spaces++
+	}
+	if spaces > 3 {
+		return "", false
+	}
+	return raw[spaces:], true
 }
 
 func (o *orchestrator) execTool(ctx context.Context, call model.ToolCall) (string, error) {
@@ -578,6 +700,7 @@ You cannot run commands or write files. You cannot start task agents yourself.
 Keep plan.md with a ## Goals list. Call propose_plan only when the goals should change and the build is not running. The user can start a build by telling you "build it" or by pressing the a key on the dashboard. Do not claim that tasks have started. Once the build is running, goal tracking is automatic — do not call propose_plan.
 Call ask_user_question when you need the user to pick one of a few options.
 When the user writes to you, answer briefly.
+When the user asks you to create or change a file, call propose_plan with that goal. Do not paste the file, a snippet, or instructions for them to create it.
 When you are given a task summary, stay quiet unless the goals should change.
 If a message lists paths to read, call read_file on each of those paths before you answer.`
 
