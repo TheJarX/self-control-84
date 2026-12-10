@@ -95,10 +95,12 @@ The model only receives these tools:
 
 | Tool | Effect |
 | --- | --- |
-| `read_file` | Read a file inside the work root. |
+| `read_file` | Read a short text file inside the work root. A file longer than 80 lines is not returned. |
 | `list_dir` | List one directory. |
-| `search` | Substring search of project text files. Skips `.git` and `.ctrl84/worktrees`, resolves symlinks, skips files that land outside the project, skips binaries, caps at 50 hits, and truncates long lines. |
-| `write_file` | Replace a whole file inside the work root. Writes anywhere under `.ctrl84/` are denied. |
+| `search` | Substring search of project text files. Skips `.git` and `.ctrl84/worktrees`, resolves symlinks, skips files that land outside the project, skips binaries, caps at 50 hits, and truncates long lines. This is how an edit is located. |
+| `write_file` | Create a file with `content`, or replace one exact `old` substring with `new`. `old` must match once. `content` is ignored when `old` is set. Writes anywhere under `.ctrl84/` are denied. |
+
+To change an existing file, the agent calls `search` and then `write_file` with the matched text as `old`. It does not read the whole file first. `content` is for a new file or a short replacement.
 | `run_command` | Run an argv array. |
 | `bash` | Run a shell command with a timeout. Shell syntax always takes the destructive confirmation. |
 | `update_task` | Set this task to `in_progress` and change its checklist. |

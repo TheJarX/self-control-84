@@ -1,13 +1,16 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/thejarx/self-control-84/internal/model"
+	"github.com/thejarx/self-control-84/internal/permissions"
 	"github.com/thejarx/self-control-84/internal/redact"
 	"github.com/thejarx/self-control-84/internal/task"
 )
@@ -66,6 +69,75 @@ func TestSearchRejectsSymlinksOutsideTheProject(t *testing.T) {
 	}
 	if strings.Contains(got, "outside.txt") || strings.Contains(got, "outside") {
 		t.Fatalf("symlink leaked: %q", got)
+	}
+}
+
+func TestApplySnippetReplacesOneMatch(t *testing.T) {
+	got, err := applySnippet("alpha beta gamma", "beta", "BETA")
+	if err != nil || got != "alpha BETA gamma" {
+		t.Fatalf("got %q err %v", got, err)
+	}
+	if _, err := applySnippet("alpha beta beta", "beta", "BETA"); err == nil {
+		t.Fatal("expected multiple matches to fail")
+	}
+	if _, err := applySnippet("alpha", "beta", "BETA"); err == nil {
+		t.Fatal("expected a miss to fail")
+	}
+}
+
+func TestLongReadPointsAtSearch(t *testing.T) {
+	root := t.TempDir()
+	var b strings.Builder
+	for i := 0; i < maxWholeReadLines+5; i++ {
+		fmt.Fprintf(&b, "line %d sentinel\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := testWriter(t, root)
+	raw, _ := json.Marshal(map[string]string{"path": "main.go"})
+	out := a.readFile(context.Background(), string(raw))
+	if strings.Contains(out, "sentinel") || !strings.Contains(out, "search") {
+		t.Fatalf("out %q", out)
+	}
+	short := "package main\nfunc main() {}\n"
+	if err := os.WriteFile(filepath.Join(root, "small.go"), []byte(short), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(map[string]string{"path": "small.go"})
+	out = a.readFile(context.Background(), string(raw))
+	if out != short {
+		t.Fatalf("short read %q", out)
+	}
+}
+
+func TestWriteFileReplacesOneSnippet(t *testing.T) {
+	root := t.TempDir()
+	body := "keep\nold value\nkeep\n"
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := testWriter(t, root)
+	raw, _ := json.Marshal(map[string]string{"path": "main.go", "content": "ignored", "old": "old value", "new": "new value"})
+	out := a.writeFile(context.Background(), string(raw))
+	if !strings.HasPrefix(out, "wrote ") {
+		t.Fatal(out)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "main.go"))
+	if err != nil || string(got) != "keep\nnew value\nkeep\n" {
+		t.Fatalf("file %q err %v", got, err)
+	}
+}
+
+func testWriter(t *testing.T, root string) *runner {
+	t.Helper()
+	eng, err := permissions.Load(permissions.DefaultYAML())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &runner{
+		work: root, project: root, session: "sess", traits: []string{"LocalDev"},
+		engine: eng, store: openStore(t), red: redact.FromProcess(),
 	}
 }
 

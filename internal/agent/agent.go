@@ -261,8 +261,8 @@ func (a *runner) readFile(ctx context.Context, raw string) string {
 		return "binary file omitted"
 	}
 	text := string(buf[:n])
-	if n == len(buf) {
-		text += "\n[truncated]"
+	if n == len(buf) || lineCount(text) > maxWholeReadLines {
+		return fmt.Sprintf("%s is too long to read whole. Call search instead.", in.Path)
 	}
 	return text
 }
@@ -376,6 +376,8 @@ func (a *runner) writeFile(ctx context.Context, raw string) string {
 	var in struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
+		Old     string `json:"old"`
+		New     string `json:"new"`
 	}
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return "error: " + err.Error()
@@ -388,7 +390,25 @@ func (a *runner) writeFile(ctx context.Context, raw string) string {
 	if isCtrl84Path(rel) {
 		return "denied"
 	}
-	preview := writePreview(abs, in.Content)
+	next := in.Content
+	if in.Old != "" {
+		before, err := os.ReadFile(abs)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return "error: file does not exist. Pass content to create it."
+			}
+			return "error: " + err.Error()
+		}
+		if bytesHasNUL(before) {
+			return "binary file omitted"
+		}
+		replaced, err := applySnippet(string(before), in.Old, in.New)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		next = replaced
+	}
+	preview := writePreview(abs, next)
 	abs, ok, err := a.authorize(ctx, "write", in.Path, "write", string(payload), a.red.Scrub(preview))
 	if err != nil {
 		return "error: " + err.Error()
@@ -399,10 +419,38 @@ func (a *runner) writeFile(ctx context.Context, raw string) string {
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return "error: " + err.Error()
 	}
-	if err := os.WriteFile(abs, []byte(in.Content), 0o644); err != nil {
+	if err := os.WriteFile(abs, []byte(next), 0o644); err != nil {
 		return "error: " + err.Error()
 	}
 	return "wrote " + abs
+}
+
+// maxWholeReadLines is the largest file read_file returns whole.
+// A longer file is left for search, so a later write does not depend on
+// the model having copied the file into context.
+const maxWholeReadLines = 80
+
+func lineCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	n := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		n++
+	}
+	return n
+}
+
+// applySnippet replaces the single occurrence of old with new.
+func applySnippet(body, old, new string) (string, error) {
+	n := strings.Count(body, old)
+	if n == 0 {
+		return "", fmt.Errorf("old does not match. Call search and pass an exact substring")
+	}
+	if n > 1 {
+		return "", fmt.Errorf("old matches %d times. Include more surrounding text from search", n)
+	}
+	return strings.Replace(body, old, new, 1), nil
 }
 
 func (a *runner) runCommand(ctx context.Context, raw string) string {
@@ -726,24 +774,27 @@ func bytesHasNUL(b []byte) bool {
 const systemPrompt = `You are a task agent inside ctrl84. Complete the goal using only the provided tools.
 
 The working directory for commands is the project root. run_command takes an argv array and does not start a shell. bash runs a shell command with a timeout. A simple command follows the same permission rules as run_command. A command with a pipe, redirect, or other shell syntax asks first.
+Before you change an existing file, call search for the text you will edit. Then call write_file with old set to that exact text and new set to the replacement. Do not read the whole file first. Pass content only to create a file or to replace a short one.
 Update the task checklist with update_task as you go. Call finish with a short summary when the goal is done.
 If a tool result says denied, do not retry that action. Stay inside the project.`
 
 var toolDefs = []map[string]any{
-	tool("read_file", "Read a text file inside the project.", map[string]any{
+	tool("read_file", "Read a short text file inside the project. A file longer than 80 lines is not returned. Call search instead.", map[string]any{
 		"path": map[string]any{"type": "string"},
 	}, "path"),
 	tool("list_dir", "List one directory inside the project.", map[string]any{
 		"path": map[string]any{"type": "string", "description": "Directory path. Defaults to the project root."},
 	}),
-	tool("search", "Substring search of project text files.", map[string]any{
+	tool("search", "Substring search of project text files. Use this to find the text you will change before write_file.", map[string]any{
 		"query": map[string]any{"type": "string"},
 		"path":  map[string]any{"type": "string"},
 	}, "query"),
-	tool("write_file", "Replace a file inside the project.", map[string]any{
+	tool("write_file", "Create a file, replace a short file, or replace one exact substring. To edit an existing file, call search first and pass old and new. Do not read the whole file. old must match once. content is ignored when old is set.", map[string]any{
 		"path":    map[string]any{"type": "string"},
 		"content": map[string]any{"type": "string"},
-	}, "path", "content"),
+		"old":     map[string]any{"type": "string"},
+		"new":     map[string]any{"type": "string"},
+	}, "path"),
 	tool("run_command", "Run a command as an argv array. There is no shell.", map[string]any{
 		"argv": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 	}, "argv"),

@@ -132,7 +132,7 @@ The agent subprocess:
 1. Loads the task file, project config, and permissions.
 2. Resolves the effective model config (global default → project override for the "agent" role).
 3. Creates a model client and runs a tool loop (max 40 turns by default).
-4. Tools: `read_file`, `list_dir`, `search`, `write_file`, `run_command`, `bash`, `update_task`, `finish`.
+4. Tools: `read_file`, `list_dir`, `search`, `write_file`, `run_command`, `bash`, `update_task`, `finish`. An edit is a `search` followed by `write_file` with `old` and `new`. `read_file` does not return a file longer than 80 lines.
 5. Receives a context-rich goal prompt including:
    - Task ID and title
    - Effort name and workspace path
