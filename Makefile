@@ -1,7 +1,7 @@
 export GOMODCACHE := $(CURDIR)/.cache/go/mod
 export GOCACHE := $(CURDIR)/.cache/go/build
 
-.PHONY: test e2e build fmt fmt-check vet verify setup-hooks
+.PHONY: test e2e build fmt fmt-check vet verify tidy-check setup-hooks
 
 test:
 	go test ./...
@@ -37,3 +37,7 @@ verify:
 setup-hooks:
 	git config core.hooksPath .githooks
 	@echo "Git hooks configured (core.hooksPath = .githooks)."
+
+tidy-check:
+	go mod tidy
+	git diff --exit-code -- go.mod go.sum || { echo "go.mod or go.sum needs tidying"; exit 1; }

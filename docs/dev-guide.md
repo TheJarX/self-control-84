@@ -125,3 +125,14 @@ make fmt-check # check without modifying
 ### Bypassing hooks
 
 Hooks can be skipped with `--no-verify`, but this should be rare. CI will enforce the same checks.
+
+## CI
+
+Every push to `master` and every pull request runs on GitHub Actions:
+
+| Job | What it runs | Notes |
+| --- | --- | --- |
+| `verify` | `make verify` | Format check, vet, full test suite, build. |
+| `race` | `go test -race ./...` | Detects data races (300s timeout). |
+| `tidy` | `make tidy-check` | `go mod tidy` is a no-op on a clean tree. |
+| `commit-lint` (PR only) | Validates each commit | Follows the same Conventional Commits rules as the local hook. |
