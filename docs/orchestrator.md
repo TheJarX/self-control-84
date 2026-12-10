@@ -22,6 +22,8 @@ The chat is the right side of the effort view. Press `c` or `tab` to focus it, t
 
 The reply grows in the pane while the model is writing. A dim cursor sits at the end of that live text. Tool rounds do not keep a partial line: text from a turn that calls a tool disappears, and the status line names the tool instead. What is stored is the finished Markdown, rendered when the screen is drawn. Headings, lists, and fenced code are styled. The colored rendering is not what is stored. Task summaries are not chat lines, and they are not shown while they stream.
 
+A fenced block longer than 4 lines is not stored. A reply that is that block, or a short note telling you to create the file yourself, is stored as one sentence: add the change as a goal and build. A longer explanation keeps the surrounding text and replaces the block with `(omitted N lines)`. A reply longer than 2000 characters is cut and ends with `(truncated)`. The same limit is applied to the live draft. Tool results and `propose_plan` markdown are not cut. When you ask for a file, the orchestrator is supposed to call `propose_plan` instead of pasting the contents.
+
 The status line under the transcript is how you can tell the message was stored and what the orchestrator is doing. See [Dashboard](dashboard.md) for the words it uses and for scrolling, maximize, and `@`.
 
 If you write `@main.go`, and that file exists, the text sent to the model adds an instruction to `read_file` that path. The file contents are not inserted. A missing path is left as text and is not added to the instruction.
@@ -64,7 +66,7 @@ While the phase is `planning`, the orchestrator does not start task agents. `n` 
 - A goal with a `done` task is finished.
 - A goal whose task `failed` may get one follow-up. The follow-up goal is the original text, then a blank line, then `Previous attempt failed:`, then the failure summary. A second failure stops that goal, posts `Blocked on goal: …` once, and does not spawn again.
 - Task agents still have no tool to create tasks.
-- When every goal is finished, the orchestrator posts `The plan is built.`, sets the phase to `built`, and goes quiet. A new build needs either another accepted proposal or the build phrase.
+- When every goal is finished, the orchestrator posts `The plan is built.`, sets the phase to `built`, and goes quiet. A new build needs either another accepted proposal or the build phrase. The completion report for Review results is written in full from the plan and the task summaries. The chat limit does not shorten that file.
 
 ## Questions
 

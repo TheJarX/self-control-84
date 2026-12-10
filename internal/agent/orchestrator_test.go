@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thejarx/self-control-84/internal/model"
 	"github.com/thejarx/self-control-84/internal/paths"
@@ -458,6 +460,241 @@ func TestMentionInstructionOmitsFileBody(t *testing.T) {
 		}
 	}
 	cancel()
+}
+
+func TestFitChatKeepsShortReply(t *testing.T) {
+	in := "# Hello\n\n```\nfmt.Println()\n```"
+	if got := fitChat(in); got != in {
+		t.Fatalf("got %q", got)
+	}
+	plain := "hello\n\nworld"
+	if got := fitChat("  " + plain + "  "); got != plain {
+		t.Fatalf("plain %q", got)
+	}
+}
+
+func TestFitChatOmitsFileHandoff(t *testing.T) {
+	page := "<!DOCTYPE html>\n<html>\n<body>\n<h1>Hello</h1>\n</body>\n</html>\n"
+	got := fitChat("Create hello_world.html with these contents:\n\n```html\n" + page + "```")
+	if got != chatCodeOmitted || strings.Contains(got, "DOCTYPE") {
+		t.Fatalf("got %q", got)
+	}
+	exact := "```\n" + fencedLines(chatMaxFenceLines, func(i int) string { return fmt.Sprintf("keep %d", i) }) + "```"
+	if got := fitChat(exact); got != exact {
+		t.Fatalf("short fence changed: %q", got)
+	}
+}
+
+func TestFitChatKeepsExplanationAroundAFence(t *testing.T) {
+	body := fencedLines(8, func(i int) string { return fmt.Sprintf("line %d", i) })
+	in := "The login form lives in three places.\nThe handler checks the token.\nThe template is server-rendered.\n\n```go\n" + body + "```"
+	got := fitChat(in)
+	if strings.Contains(got, "line 0") {
+		t.Fatalf("fence kept: %s", got)
+	}
+	if !strings.Contains(got, "The handler checks the token.") || !strings.Contains(got, "(omitted 8 lines)") {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestFitChatReplacesCodeOnlyDump(t *testing.T) {
+	dump := "```\n" + fencedLines(30, func(int) string { return "fmt.Println()" }) + "```"
+	if got := fitChat(dump); got != chatCodeOmitted {
+		t.Fatalf("got %q", got)
+	}
+	tilde := "~~~\n" + fencedLines(20, func(int) string { return "x" }) + "~~~"
+	if got := fitChat(tilde); got != chatCodeOmitted {
+		t.Fatalf("tilde %q", got)
+	}
+}
+
+func TestFitChatTruncatesLongProse(t *testing.T) {
+	in := strings.Repeat("á", chatMaxRunes+10)
+	got := fitChat(in)
+	if !strings.HasSuffix(got, "\n\n(truncated)") {
+		t.Fatalf("got %q", got)
+	}
+	body := strings.TrimSuffix(got, "\n\n(truncated)")
+	if utf8.RuneCountInString(body) != chatMaxRunes {
+		t.Fatalf("runes %d", utf8.RuneCountInString(body))
+	}
+}
+
+func TestLongFenceIsOmittedFromChat(t *testing.T) {
+	root := t.TempDir()
+	cfg := t.TempDir()
+	if err := project.Init(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	dump := "```go\n" + fencedLines(30, func(i int) string { return fmt.Sprintf("fmt.Println(%d)", i) }) + "```"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		msg := map[string]any{"role": "assistant", "content": dump}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": msg}}})
+	}))
+	defer srv.Close()
+	if _, err := st.AddChat(root, "sess", "user", "change main.go"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		_ = RunOrchestrator(ctx, OrchestratorOptions{
+			Project: root, SessionID: "sess", DBPath: dbPath, ConfigDir: cfg,
+			Client: model.New(srv.URL, "", "local"), ID: "orch-abcdef01",
+		})
+	}()
+	waitFor(t, func() bool {
+		log, err := st.ChatLog(root, 10)
+		if err != nil {
+			return false
+		}
+		for _, line := range log {
+			if line.Role == "orchestrator" {
+				if line.Body != chatCodeOmitted || strings.Contains(line.Body, "fmt.Println(0)") {
+					t.Fatalf("stored %q", line.Body)
+				}
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func TestReadResultReachesTheModel(t *testing.T) {
+	root := t.TempDir()
+	cfg := t.TempDir()
+	if err := project.Init(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	file := "```go\n" + fencedLines(20, func(i int) string { return fmt.Sprintf("sentinel-line-%d", i) }) + "```\n"
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	raw, _ := json.Marshal(map[string]string{"path": "main.go"})
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		n := len(bodies)
+		mu.Unlock()
+		var msg map[string]any
+		if n == 1 {
+			msg = map[string]any{
+				"role": "assistant",
+				"tool_calls": []any{map[string]any{
+					"id": "c1", "type": "function",
+					"function": map[string]any{"name": "read_file", "arguments": string(raw)},
+				}},
+			}
+		} else {
+			msg = map[string]any{"role": "assistant", "content": "seen"}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": msg}}})
+	}))
+	defer srv.Close()
+	if _, err := st.AddChat(root, "sess", "user", "read the file"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		_ = RunOrchestrator(ctx, OrchestratorOptions{
+			Project: root, SessionID: "sess", DBPath: dbPath, ConfigDir: cfg,
+			Client: model.New(srv.URL, "", "local"), ID: "orch-abcdef01",
+		})
+	}()
+	waitFor(t, func() bool {
+		log, err := st.ChatLog(root, 10)
+		if err != nil {
+			return false
+		}
+		for _, line := range log {
+			if line.Role == "orchestrator" && line.Body == "seen" {
+				return true
+			}
+		}
+		return false
+	})
+	mu.Lock()
+	got := append([]string(nil), bodies...)
+	mu.Unlock()
+	if len(got) < 2 || !strings.Contains(got[1], "sentinel-line-19") || strings.Contains(got[1], "(omitted") {
+		t.Fatalf("tool result was not transmitted: %s", got)
+	}
+}
+
+func TestProposePlanKeepsLongMarkdown(t *testing.T) {
+	root := t.TempDir()
+	cfg := t.TempDir()
+	if err := project.Init(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.AddChat(root, "sess", "user", "add a goal"); err != nil {
+		t.Fatal(err)
+	}
+	next := "# Plan\n\n## Goals\n- Ship login\n\n## Notes\n\n```go\n" +
+		fencedLines(20, func(i int) string { return fmt.Sprintf("plan-line-%d", i) }) + "```\n"
+	raw, _ := json.Marshal(map[string]string{"markdown": next})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		msg := map[string]any{
+			"role": "assistant",
+			"tool_calls": []any{map[string]any{
+				"id": "c1", "type": "function",
+				"function": map[string]any{"name": "propose_plan", "arguments": string(raw)},
+			}},
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": msg}}})
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		_ = RunOrchestrator(ctx, OrchestratorOptions{
+			Project: root, SessionID: "sess", DBPath: dbPath, ConfigDir: cfg,
+			Client: model.New(srv.URL, "", "local"), ID: "orch-abcdef01",
+		})
+	}()
+	var proposal store.Proposal
+	waitFor(t, func() bool {
+		list, err := st.PendingProposals(root)
+		if err != nil || len(list) == 0 {
+			return false
+		}
+		proposal = list[0]
+		return true
+	})
+	if proposal.Body != strings.TrimSpace(next) || !strings.Contains(proposal.Body, "plan-line-19") {
+		t.Fatalf("plan body = %s", proposal.Body)
+	}
+}
+
+func fencedLines(n int, line func(int) string) string {
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		b.WriteString(line(i))
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func waitFor(t *testing.T, ok func() bool) {

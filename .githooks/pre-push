@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Git sets GIT_DIR for hooks. Test helpers copy the environment, so a
+# temp repository would otherwise commit into this checkout.
+while IFS= read -r name; do
+  if [ -n "$name" ]; then
+    unset "$name"
+  fi
+done < <(git rev-parse --local-env-vars)
+
 echo "--- pre-push: make verify ---"
 make verify

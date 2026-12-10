@@ -132,7 +132,7 @@ The agent subprocess:
 1. Loads the task file, project config, and permissions.
 2. Resolves the effective model config (global default → project override for the "agent" role).
 3. Creates a model client and runs a tool loop (max 40 turns by default).
-4. Tools: `read_file`, `list_dir`, `search`, `write_file`, `run_command`, `bash`, `update_task`, `finish`.
+4. Tools: `read_file`, `list_dir`, `search`, `write_file`, `run_command`, `bash`, `update_task`, `finish`. An edit is a `search` followed by `write_file` with `old` and `new`. `read_file` does not return a file longer than 80 lines.
 5. Receives a context-rich goal prompt including:
    - Task ID and title
    - Effort name and workspace path
@@ -168,7 +168,7 @@ When the last goal finishes:
 3. A completion report is generated:
    - **Deterministic fallback**: goal checklist and task summaries.
    - **Model enhancement**: the orchestrator is called once with a completion prompt to produce What / Why / How / Evidence sections. On failure the deterministic version is kept.
-   - Written to `.ctrl84/efforts/<id>/completion.md`.
+   - Written to `.ctrl84/efforts/<id>/completion.md`. The chat limit does not shorten this file. Task summaries are copied in full.
 4. The outcome screen (press `o` or select **Review results**) renders the report.
 
 ### Durable built state
