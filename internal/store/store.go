@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -710,6 +711,33 @@ func (s *Store) Pending() ([]Request, error) {
 			return nil, err
 		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// AgentTaskPaths returns task_path for each agent id that exists.
+func (s *Store) AgentTaskPaths(ids []string) (map[string]string, error) {
+	out := make(map[string]string)
+	if len(ids) == 0 {
+		return out, nil
+	}
+	holders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		holders[i] = "?"
+		args[i] = id
+	}
+	rows, err := s.db.Query(`SELECT id, task_path FROM agents WHERE id IN (`+strings.Join(holders, ",")+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, path string
+		if err := rows.Scan(&id, &path); err != nil {
+			return nil, err
+		}
+		out[id] = path
 	}
 	return out, rows.Err()
 }

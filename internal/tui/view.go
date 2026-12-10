@@ -182,7 +182,11 @@ func (m *Model) renderRepo() string {
 		b.WriteString(dimStyle.Render("  none yet") + "\n")
 	}
 	for i, e := range m.efforts {
-		b.WriteString(m.item(i == m.rowIdx, e.Name+"  "+e.ID) + "\n")
+		label := e.Name + "  " + e.ID
+		if n := m.effortPending(e.ID); n > 0 {
+			label += fmt.Sprintf("  %d attention", n)
+		}
+		b.WriteString(m.item(i == m.rowIdx, label) + "\n")
 	}
 	b.WriteString("\n")
 	if m.namingEffort {
@@ -785,7 +789,11 @@ func (m *Model) renderAttention() string {
 		if r.Destructive {
 			mark = "!"
 		}
-		label := fmt.Sprintf("%s %s  %s  %s", mark, r.AgentID, r.Kind, firstLine(r.Display))
+		head := r.AgentID
+		if id := effortOfTask(m.taskPaths[r.AgentID]); id != "" {
+			head = id + "  " + head
+		}
+		label := fmt.Sprintf("%s %s  %s  %s", mark, head, r.Kind, firstLine(r.Display))
 		b.WriteString(m.item(i == m.attnIdx, fitEnd(label, m.width-2)) + "\n")
 	}
 	b.WriteString("\n")
@@ -991,7 +999,23 @@ func (m *Model) item(selected bool, text string) string {
 }
 
 func (m *Model) attentionCount() int {
+	if m.screen == scrPlan && m.effort != "" {
+		return m.effortPending(m.effort) + len(m.proposals)
+	}
 	return len(m.pending) + m.proposalCount
+}
+
+func (m *Model) effortPending(id string) int {
+	n := 0
+	for _, r := range m.pending {
+		if m.openRoot != "" && r.ProjectPath != m.openRoot {
+			continue
+		}
+		if taskInEffort(m.taskPaths[r.AgentID], id) {
+			n++
+		}
+	}
+	return n
 }
 
 func activeStatus(status string) bool {

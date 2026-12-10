@@ -39,7 +39,7 @@ The left side is the effort status, whether or not a proposal is waiting. A stat
 - **Goals**, a checklist of the `-` items under `## Goals`. A goal whose task is `done` shows `[x]`. Every other goal shows `[ ]`. When every goal is done, the list also shows `The plan is built.` The bottom line shows `done/total` and that share as a percent. No goals yet shows `0%`.
 - **Active**, this effort's running task agents. The heading is the count and the cap, such as `Active 1/1`. The cap is `agent.parallel` in that repository's `.ctrl84/config.yaml`. Each effort counts against that cap on its own, so two efforts can each have one agent running.
 - **Done**, agents whose status is `done` or `failed`.
-- **Attention**, pending approvals for this project.
+- **Attention**, pending approvals for this effort.
 - **Plan**, the first lines of the current plan, or of the proposal when one is waiting.
 
 `j` and `k` move inside the current section. `J` and `K` move to the next or previous section: Goals, Active, Done, Attention, Plan. From Plan, `J` opens the plan beside the chat. `K` from that view returns to Attention. `tab` moves to the chat and back to the same section. Enter on an agent opens its log. `n` spawns a task. `c` focuses the chat. `P` opens permission suggestions when the effort is built and suggestions exist. In chat view mode, `a`/`i` enter insert mode; acceptance requires selecting the plan row and pressing `a`.
@@ -81,13 +81,13 @@ If the orchestrator calls `ask_user_question`, a card appears above the input. I
 
 ## Attention
 
-The global queue (`t` from home) lists every pending command and file approval. The effort view lists the ones for the open project.
+The global queue (`t` from home) lists every pending command and file approval. Each row names the effort when the request belongs to one. The effort view lists the ones for the open effort. The effort list shows how many are waiting on each effort.
 
 | Key | Effect |
 | --- | --- |
 | `a` | Approve once. On the plan row, write the proposed `plan.md` and start the build. Plan actions apply only when the plan row is selected. |
 | `A` | Remember this command or path for the current dashboard session. Not offered for a destructive command or a plan change. |
-| `b` | Approve once every pending request in the same project with the same rule key. Destructive rows stay pending. |
+| `b` | Approve once every pending request with the same rule key. The global queue covers the project. An effort page covers that effort. Destructive rows stay pending. |
 | `B` | Same as `b`, and remember that rule key for this dashboard session. |
 | `p` | Approve once and remember the rule key for this project, including after you quit. Not offered for a destructive command or a plan change. |
 | `d` | Deny. A denied plan proposal leaves `plan.md` as it is. |

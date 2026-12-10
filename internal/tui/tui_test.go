@@ -1628,6 +1628,113 @@ func TestPlanFooterFitsTerminalCellWidth(t *testing.T) {
 	}
 }
 
+func TestEffortAttentionStaysOnItsEffort(t *testing.T) {
+	root := t.TempDir()
+	cfg := t.TempDir()
+	if err := project.Init(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	db := openDB(t, cfg)
+	mk := func(id, effort, taskID string) {
+		t.Helper()
+		path := filepath.Join(root, ".ctrl84", "tasks", taskID+".md")
+		if effort != "" {
+			path = filepath.Join(root, ".ctrl84", "efforts", effort, "tasks", taskID+".md")
+		}
+		if err := db.InsertAgent(store.Agent{
+			ID: id, SessionID: "sess", ProjectPath: root,
+			TaskID: taskID, TaskPath: path, PID: os.Getpid(), Status: "blocked",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.InsertRequest(store.Request{
+			AgentID: id, ProjectPath: root, Kind: "command",
+			Display: id, Payload: "[]", RuleKey: "cap:git.status",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("agent-alpha001", "alpha", "TASK-001")
+	mk("agent-beta00001", "beta", "TASK-002")
+	mk("agent-legacy001", "", "TASK-003")
+
+	pending, err := db.Pending()
+	if err != nil || len(pending) != 3 {
+		t.Fatalf("pending %v %+v", err, pending)
+	}
+	paths, err := db.AgentTaskPaths(pendingAgentIDs(pending))
+	if err != nil || len(paths) != 3 {
+		t.Fatalf("paths %v %+v", err, paths)
+	}
+
+	m := New(Config{ConfigDir: cfg, SessionID: "sess", DB: db, CWD: root})
+	m.width = 120
+	m.height = 24
+	m.openRoot = root
+	m.screen = scrPlan
+	m.effort = "alpha"
+	m.focus = focusWork
+	m.pending = pending
+	m.taskPaths = paths
+	m.efforts = []effort.Info{{ID: "alpha", Name: "alpha"}, {ID: "beta", Name: "beta"}}
+	m.rebuildRows()
+
+	attn := m.rowsOf("attention")
+	if len(attn) != 1 || !strings.Contains(attn[0].label, "agent-alpha001") {
+		t.Fatalf("attention %+v", attn)
+	}
+	bar := m.statusBarLine()
+	if !strings.Contains(bar, "1 attention") {
+		t.Fatalf("status bar %q", bar)
+	}
+
+	queue := m.renderAttention()
+	for _, want := range []string{"alpha  agent-alpha001", "beta  agent-beta00001", "agent-legacy001"} {
+		if !strings.Contains(queue, want) {
+			t.Fatalf("queue missing %q:\n%s", want, queue)
+		}
+	}
+	if strings.Contains(queue, "legacy  agent-legacy001") {
+		t.Fatalf("legacy row named an effort:\n%s", queue)
+	}
+
+	list := m.renderRepo()
+	for _, want := range []string{"alpha  alpha  1 attention", "beta  beta  1 attention"} {
+		if !strings.Contains(list, want) {
+			t.Fatalf("effort list missing %q:\n%s", want, list)
+		}
+	}
+
+	found := false
+	for i, row := range m.rows {
+		if row.kind == "attention" {
+			m.rowIdx = i
+			m.statusSection = "attention"
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no attention row")
+	}
+	m.batch(false)
+	if !strings.Contains(m.note, "approved 1") {
+		t.Fatalf("note %q", m.note)
+	}
+	for _, r := range pending {
+		got, err := db.GetRequest(r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "pending"
+		if r.AgentID == "agent-alpha001" {
+			want = "approved_once"
+		}
+		if got.Status != want {
+			t.Fatalf("%s status %s", r.AgentID, got.Status)
+		}
+	}
+}
+
 func openDB(t *testing.T, cfg string) *store.Store {
 	t.Helper()
 	db, err := store.Open(dbPath(cfg))

@@ -76,6 +76,7 @@ type Model struct {
 	projects      []string
 	agents        []agentRow
 	pending       []store.Request
+	taskPaths     map[string]string
 	logs          []store.Log
 	taskFile      *task.File
 	openRoot      string
@@ -215,6 +216,7 @@ type snap struct {
 	projects      []string
 	agents        []agentRow
 	pending       []store.Request
+	taskPaths     map[string]string
 	logs          []store.Log
 	taskFile      *task.File
 	effort        string
@@ -330,6 +332,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.projects = msg.projects
 		m.agents = msg.agents
 		m.pending = msg.pending
+		m.taskPaths = msg.taskPaths
 		m.logs = msg.logs
 		m.taskFile = msg.taskFile
 		m.efforts = msg.efforts
@@ -967,6 +970,9 @@ func (m *Model) batch(session bool) {
 		if r.ProjectPath != req.ProjectPath {
 			continue
 		}
+		if m.batchLimitedToEffort() && !taskInEffort(m.taskPaths[r.AgentID], m.effort) {
+			continue
+		}
 		if r.Destructive {
 			skipped++
 			continue
@@ -982,6 +988,47 @@ func (m *Model) batch(session bool) {
 	}
 	m.armed = false
 	m.note = fmt.Sprintf("approved %d, skipped %d destructive", approved, skipped)
+}
+
+func (m *Model) batchLimitedToEffort() bool {
+	if m.effort == "" {
+		return false
+	}
+	return m.screen == scrPlan || m.screen == scrAgent
+}
+
+func pendingAgentIDs(reqs []store.Request) []string {
+	seen := map[string]struct{}{}
+	var ids []string
+	for _, r := range reqs {
+		if r.AgentID == "" {
+			continue
+		}
+		if _, ok := seen[r.AgentID]; ok {
+			continue
+		}
+		seen[r.AgentID] = struct{}{}
+		ids = append(ids, r.AgentID)
+	}
+	return ids
+}
+
+func taskInEffort(taskPath, effortID string) bool {
+	return effortID != "" && strings.Contains(taskPath, "/efforts/"+effortID+"/tasks/")
+}
+
+func effortOfTask(taskPath string) string {
+	const marker = "/efforts/"
+	i := strings.Index(taskPath, marker)
+	if i < 0 {
+		return ""
+	}
+	rest := taskPath[i+len(marker):]
+	id, _, ok := strings.Cut(rest, "/tasks/")
+	if !ok || id == "" || strings.Contains(id, "/") {
+		return ""
+	}
+	return id
 }
 
 func (m *Model) confirm() {
@@ -1174,7 +1221,7 @@ func loadSnap(configDir, cwd, session string, db *store.Store, projectPath, effo
 			return s
 		}
 		for _, a := range list {
-			if effortID != "" && !strings.Contains(a.TaskPath, "/efforts/"+effortID+"/tasks/") {
+			if effortID != "" && !taskInEffort(a.TaskPath, effortID) {
 				continue
 			}
 			row := agentRow{Agent: a, Title: a.TaskID}
@@ -1275,6 +1322,11 @@ func loadSnap(configDir, cwd, session string, db *store.Store, projectPath, effo
 		s.err = err
 		return s
 	}
+	s.taskPaths, err = db.AgentTaskPaths(pendingAgentIDs(s.pending))
+	if err != nil {
+		s.err = err
+		return s
+	}
 	all, err := db.PendingProposals("")
 	if err != nil {
 		s.err = err
@@ -1313,6 +1365,9 @@ func (m *Model) rebuildRows() {
 	}
 	for _, r := range m.pending {
 		if m.openRoot != "" && r.ProjectPath != m.openRoot {
+			continue
+		}
+		if m.screen == scrPlan && m.effort != "" && !taskInEffort(m.taskPaths[r.AgentID], m.effort) {
 			continue
 		}
 		mark := " "
